@@ -932,9 +932,63 @@ function stratifiedFreshOrder(list, seedStr) {
   }
   return out;
 }
+/* ---------------- 今日のタスクの問題数（端末ローカル設定） ----------------
+   v53 (2026-12-01, external review: 今日のタスクが固定分量で、直前期の
+   大量演習や軽い日に調整できない). The count is chosen from
+   10 / 20 / 30 / 50 (default 20) on the 進捗・設定 screen and kept in
+   its OWN localStorage key — the study records (LOCAL_KEY and the
+   server-side rows) are not touched and their structure is unchanged.
+   count       = the size the user selected.
+   appliedDate / appliedCount = the study day and size the plan is
+   actually being built with. The size locks per study day: the first
+   plan build of a day adopts the selected count, and a change made
+   after today's tasks have started (answers recorded today) does NOT
+   rebuild today's plan — it applies from the next day. A change made
+   before today's first answer still reflects the same day. The
+   settings screen states this rule next to the selector. */
+var DAILY_TASK_KEY = "qaext_daily_task_v1";
+var DAILY_COUNT_CHOICES = [10, 20, 30, 50];
+var DAILY_COUNT_DEFAULT = 20;
+var dailyTaskCache = null; /* {count, appliedDate, appliedCount} */
+function loadDailyTask() {
+  if (dailyTaskCache) return dailyTaskCache;
+  var o = null;
+  try { o = JSON.parse(localStorage.getItem(DAILY_TASK_KEY) || "null"); } catch (e) {}
+  dailyTaskCache = {
+    count: (o && DAILY_COUNT_CHOICES.indexOf(o.count) >= 0) ? o.count : DAILY_COUNT_DEFAULT,
+    appliedDate: (o && typeof o.appliedDate === "string") ? o.appliedDate : null,
+    appliedCount: (o && DAILY_COUNT_CHOICES.indexOf(o.appliedCount) >= 0) ? o.appliedCount : null
+  };
+  return dailyTaskCache;
+}
+function saveDailyTask() {
+  try { localStorage.setItem(DAILY_TASK_KEY, JSON.stringify(loadDailyTask())); } catch (e) {}
+}
+function answeredToday() {
+  var d = state.days[todayStr()];
+  return !!(d && (d.n || 0) > 0);
+}
+/* The size today's plan is built with (see the lock rule above). */
+function dailyTargetCount() {
+  var dt = loadDailyTask();
+  var t = todayStr();
+  if (dt.appliedDate !== t) {
+    dt.appliedDate = t; dt.appliedCount = dt.count; saveDailyTask();
+  } else if (dt.appliedCount !== dt.count && !answeredToday()) {
+    dt.appliedCount = dt.count; saveDailyTask();
+  }
+  return dt.appliedCount || DAILY_COUNT_DEFAULT;
+}
+function setDailyCount(n) {
+  if (DAILY_COUNT_CHOICES.indexOf(n) < 0) return;
+  var dt = loadDailyTask();
+  dt.count = n;
+  if (dt.appliedDate === todayStr() && !answeredToday()) dt.appliedCount = n;
+  saveDailyTask();
+}
 function buildTodayPlan(deckSel) {
   var now = Date.now();
-  var target = Math.min(20, Math.max(5, Math.round((state.settings.dailyMinutes || 15) / 1.5)));
+  var target = dailyTargetCount();
   /* Due cards are gathered across decks (only a keisan selection scopes
      them to keisan alone), matching the internal app's plan builder:
      a deadline must not be dropped just because of the deck filter. */
@@ -2687,9 +2741,15 @@ function renderProgress() {
     badgesHtml() +
     '<section class="glass card"><h2 style="font-size:16.5px">章別の進み具合</h2>' + chRows + "</section>" +
     '<section class="glass card"><h2 style="font-size:16.5px">設定</h2>' +
-    '<p class="small dim" style="margin:6px 0 0">目標日（短答式試験の日など）と、毎日のドリルの目標時間を設定します。「今日のタスク」の分量に使われます。</p>' +
+    '<p class="small dim" style="margin:6px 0 0">目標日（短答式試験の日など）と毎日のドリルの目標時間、「今日のタスク」の問題数を設定します。</p>' +
     '<div class="field"><label for="set-date">目標日</label><input type="date" id="set-date" value="' + esc(td || "") + '"></div>' +
     '<div class="field"><label for="set-min">1日の目標時間（分）</label><input type="number" id="set-min" min="5" max="60" step="5" value="' + (state.settings.dailyMinutes || 15) + '"></div>' +
+    '<div class="field"><label for="set-count">今日のタスクの問題数</label><select id="set-count">' +
+    DAILY_COUNT_CHOICES.map(function (n) { return '<option value="' + n + '"' + (loadDailyTask().count === n ? " selected" : "") + ">" + n + "問" + (n === DAILY_COUNT_DEFAULT ? "（標準）" : n === 10 ? "（軽めの日）" : n >= 30 ? "（多めの日）" : "") + "</option>"; }).join("") +
+    "</select></div>" +
+    '<p class="small dim" style="margin:2px 0 0">問題数はこの端末に保存されます。今日のタスクをすでに始めた日に変えた場合、その日のタスクは作り直さず、変更は翌日のタスクから反映されます。</p>' +
+    (loadDailyTask().appliedDate === todayStr() && loadDailyTask().appliedCount && loadDailyTask().appliedCount !== loadDailyTask().count
+      ? '<p class="small" style="margin:4px 0 0">今日のタスクは ' + loadDailyTask().appliedCount + '問で作成済みです。' + loadDailyTask().count + '問への変更は明日のタスクから反映されます。</p>' : "") +
     '<div class="field"><label for="set-display">表示モード</label><select id="set-display">' +
     '<option value="auto"' + (ensureExtras().displayMode === "auto" ? " selected" : "") + '>自動（端末の設定に合わせる）</option>' +
     '<option value="light"' + (ensureExtras().displayMode === "light" ? " selected" : "") + '>ライト固定</option>' +
@@ -2697,7 +2757,7 @@ function renderProgress() {
     '<button type="button" class="bigbtn" id="btn-settings">設定を保存</button></section>' +
     reportsHtml() +
     '<section class="glass card"><h2 style="font-size:16.5px">記録について</h2>' +
-    '<p class="small dim" style="margin:6px 0 0;line-height:1.8">記録の保存先はSupabaseの無料枠プロジェクトです。進捗はカード別、日ごとの学習時間と回答履歴も、それぞれあなたのユーザーIDに紐づけて保存され、データベース側のルール（RLS）で本人の分しか読み書きできないようになっています。通信できないときは、この画面を開いている間だけ記録を保持し、接続が戻ったときに保存し直します。設定（目標日・目標時間）と中断中のドリルは、この端末のブラウザ内にだけ保持されます。Muse内の理論一問一答アプリとは別の記録として育ちます。</p>' +
+    '<p class="small dim" style="margin:6px 0 0;line-height:1.8">記録の保存先はSupabaseの無料枠プロジェクトです。進捗はカード別、日ごとの学習時間と回答履歴も、それぞれあなたのユーザーIDに紐づけて保存され、データベース側のルール（RLS）で本人の分しか読み書きできないようになっています。通信できないときは、この画面を開いている間だけ記録を保持し、接続が戻ったときに保存し直します。設定（目標日・目標時間）と中断中のドリル、「今日のタスク」の問題数は、この端末のブラウザ内にだけ保持されます。Muse内の理論一問一答アプリとは別の記録として育ちます。</p>' +
     (legacyAvailable ? '<button type="button" class="bigbtn" id="btn-claim2">以前の記録をこのアカウントに引き継ぐ</button>' : "") + '</section>' +
     "</div>" + tabbarHtml("progress");
   appEl().innerHTML = html;
@@ -2721,6 +2781,8 @@ function renderProgress() {
     state.settings.dailyMinutes = (isFinite(m) && m >= 5 && m <= 60) ? Math.round(m) : 15;
     var dm = document.getElementById("set-display");
     if (dm) { ensureExtras().displayMode = dm.value; applyDisplayMode(); }
+    var sc = document.getElementById("set-count");
+    if (sc) setDailyCount(Number(sc.value));
     persistLocal();
     scheduleSave(); toast("設定を保存しました"); renderProgress();
   });

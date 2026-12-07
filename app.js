@@ -1187,7 +1187,8 @@ function buildWeakFocusCards(deck) {
 var view = { tab: "home" }; /* home | topics | topic | dict | progress | session | done */
 var homeDeck = "all", homeOrder = "sequential", homeRank = "all";
 var resumesOpen = false; /* home: with 3+ parked drills the resume list starts collapsed behind a 「中断中 N件」 toggle */
-var homeDetailOpen = false; /* home: deck/order/rank + random/exam controls live behind a 「詳細設定」 toggle (2026-11-11 tidy-up: home had 3 seg rows + 9 mode buttons stacked in one card) */
+var homeDetailOpen = false;
+var homeMoreOpen = false; /* home: all start paths beyond 今日のタスク live behind one 「その他の出し方」 toggle, closed by default (2026-12-07 v62) */ /* home: deck/order/rank + random/exam controls live behind a 「詳細設定」 toggle (2026-11-11 tidy-up: home had 3 seg rows + 9 mode buttons stacked in one card) */
 var homeChaptersOpen = false; /* home: the chapter list starts collapsed behind a toggle (2026-11-11 tidy-up) */
 var homeChapterSide = "theory"; /* home: 章から選ぶ side filter — theory | keisan (2026-11-12, user request) */
 var weakTopicsOpen = false; /* home: 苦手な論点 starts collapsed behind a toggle, like 中断中 (2026-11-12, user request) */
@@ -1986,6 +1987,13 @@ function renderHome() {
       ? '<p class="tiny dim" style="margin:6px 2px 0">今日のタスクは ' + loadDailyTask().appliedCount + '問で作成済みです。変更は明日のタスクから反映されます。</p>' : "") +
     "</section>";
 
+  /* Progress summary: the single stats line kept in the basic home
+     form (v62) — A・B mastery plus the overall counts in one strip. */
+  html += '<section class="glass card"><div class="abstrip"><div class="grow"><div class="small dim b">A・B論点の定着</div>' +
+    '<div><span class="num tnum">' + ab.mastered + '</span> <span class="dim">/ ' + ab.total + '問</span></div></div>' +
+    '<div style="flex:1.2"><div class="bar"><i class="good" style="width:' + (ab.total ? Math.round(ab.mastered / ab.total * 100) : 0) + '%"></i></div>' +
+    '<div class="tiny dim" style="margin-top:5px">全体では 定着' + st.mastered + " ・ 回答済み" + st.attempted + " / " + st.total + "問</div></div></div></section>";
+
   /* Remaining-time estimate for today's task now lives inside the hero
      card as one small line (2026-11-11 tidy-up: it used to be a separate
      strip under the hero). pace/estMin are computed above the hero. */
@@ -2020,6 +2028,17 @@ function renderHome() {
     html += "</section>";
   }
 
+  /* v62 tidy-up (2026-12-07, user: 「ホーム画面がごちゃついてる」):
+     everything beyond 今日のタスク, the one-line progress summary and
+     続きから再開 now lives behind this single 「その他の出し方」 toggle,
+     closed by default. Nothing was removed — the drill-start card,
+     章から選ぶ, 苦手な論点, お遊びモード and the heatmap render unchanged
+     inside, one tap away. */
+  html += '<section class="glass card"><button type="button" id="btn-more-toggle" aria-expanded="' + (homeMoreOpen ? "true" : "false") + '" style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:2px 0">' +
+    '<span style="flex:1;min-width:0"><span class="b" style="font-size:16.5px">その他の出し方</span>' +
+    '<span class="tiny dim" style="display:block;margin-top:2px">' + (homeMoreOpen ? "タップで閉じます" : "基礎・応用・全問題・復習だけ・章から選ぶ・お遊びモードなどはこちら") + '</span></span>' +
+    '<span class="chev" aria-hidden="true" style="display:inline-block;transition:transform .25s' + (homeMoreOpen ? ";transform:rotate(90deg)" : "") + '">›</span></button></section>';
+  if (homeMoreOpen) {
   /* Drill-start card (2026-11-11 tidy-up): the three tiers （基礎・応用・
      実践） are the primary row, the four filters （全問題・復習だけ・苦手
      だけ・弱点集中） sit in one 2x2 grid, and the deck/order/rank
@@ -2070,10 +2089,6 @@ function renderHome() {
      and everything below keep their existing order and content. */
   html += '<button type="button" class="battlebanner" id="btn-battle"><span aria-hidden="true">⚔️</span><span>お遊びモード ― モンスターとバトル<small>正解で攻撃、まちがえるとダメージ。学習記録には残りません</small></span><span class="chev">›</span></button>';
 
-  html += '<section class="glass card"><div class="abstrip"><div class="grow"><div class="small dim b">A・B論点の定着</div>' +
-    '<div><span class="num tnum">' + ab.mastered + '</span> <span class="dim">/ ' + ab.total + '問</span></div></div>' +
-    '<div style="flex:1.2"><div class="bar"><i class="good" style="width:' + (ab.total ? Math.round(ab.mastered / ab.total * 100) : 0) + '%"></i></div>' +
-    '<div class="tiny dim" style="margin-top:5px">全体では 定着' + st.mastered + " ・ 回答済み" + st.attempted + " / " + st.total + "問</div></div></div></section>";
 
   html += heatmapHtml();
 
@@ -2137,6 +2152,7 @@ function renderHome() {
         '<span class="bar" style="display:block;margin-top:6px"><i class="good" style="width:' + (cs.total ? Math.round(cs.mastered / cs.total * 100) : 0) + '%"></i></span></span><span class="chev">›</span></button>';
     });
   }
+  }
   html += "</section></div>" + tabbarHtml("home");
   appEl().innerHTML = html;
   applyViewSlide();
@@ -2163,6 +2179,8 @@ function renderHome() {
   if (brt) brt.addEventListener("click", function () { resumesOpen = !resumesOpen; renderHome(); });
   var bdt = document.getElementById("btn-detail-toggle");
   if (bdt) bdt.addEventListener("click", function () { homeDetailOpen = !homeDetailOpen; renderHome(); });
+  var bmt = document.getElementById("btn-more-toggle");
+  if (bmt) bmt.addEventListener("click", function () { homeMoreOpen = !homeMoreOpen; renderHome(); });
   var bct = document.getElementById("btn-chapters-toggle");
   if (bct) bct.addEventListener("click", function () { homeChaptersOpen = !homeChaptersOpen; renderHome(); });
   var bwt = document.getElementById("btn-weak-toggle");
@@ -2185,33 +2203,33 @@ function renderHome() {
   for (var b = 0; b < od.length; b++) od[b].addEventListener("click", function () { homeOrder = this.getAttribute("data-order"); renderHome(); });
   var rk = document.querySelectorAll("[data-rank]");
   for (var c2 = 0; c2 < rk.length; c2++) rk[c2].addEventListener("click", function () { homeRank = this.getAttribute("data-rank"); renderHome(); });
-  document.getElementById("btn-all").addEventListener("click", function () {
+  var _bAll = document.getElementById("btn-all"); if (_bAll) _bAll.addEventListener("click", function () {
     startSession({ mode: "all", order: homeOrder, rank: homeRank === "all" ? null : homeRank, deck: homeDeck, label: DECK_LABELS[homeDeck] + " 全問題" });
   });
-  document.getElementById("btn-review").addEventListener("click", function () {
+  var _bReview = document.getElementById("btn-review"); if (_bReview) _bReview.addEventListener("click", function () {
     startSession({ mode: "review", order: homeOrder, rank: homeRank === "all" ? null : homeRank, deck: homeDeck, label: "復習（期限分）" });
   });
-  document.getElementById("btn-weak").addEventListener("click", function () {
+  var _bWeak = document.getElementById("btn-weak"); if (_bWeak) _bWeak.addEventListener("click", function () {
     startSession({ mode: "weak", order: homeOrder, rank: homeRank === "all" ? null : homeRank, deck: homeDeck, label: "苦手だけ" });
   });
   var bex = document.getElementById("btn-exam");
   if (bex) bex.addEventListener("click", function () {
     startSession({ mode: "all", order: homeOrder, rank: homeRank === "all" ? null : homeRank, deck: homeDeck, exam: true, label: "一括採点（本番形式）" });
   });
-  document.getElementById("btn-focus").addEventListener("click", function () {
+  var _bFocus = document.getElementById("btn-focus"); if (_bFocus) _bFocus.addEventListener("click", function () {
     startSession({ mode: "all", order: "sequential", deck: homeDeck, cardIds: focusCards.map(function (c) { return c.id; }), label: "弱点集中ドリル" });
   });
   var brn = document.getElementById("btn-random");
   if (brn) brn.addEventListener("click", function () {
     view = { tab: "random" }; render(); window.scrollTo(0, 0);
   });
-  document.getElementById("btn-tier-kiso").addEventListener("click", function () {
+  var _bKiso = document.getElementById("btn-tier-kiso"); if (_bKiso) _bKiso.addEventListener("click", function () {
     startSession({ mode: "all", order: "sequential", deck: "kiso", label: "基礎 全問題" });
   });
-  document.getElementById("btn-tier-ouyou").addEventListener("click", function () {
+  var _bOuyou = document.getElementById("btn-tier-ouyou"); if (_bOuyou) _bOuyou.addEventListener("click", function () {
     startSession({ mode: "all", order: "sequential", deck: "jissen", rank: "AB", label: "応用（実戦・A・B）" });
   });
-  document.getElementById("btn-tier-jissen").addEventListener("click", function () {
+  var _bJissen = document.getElementById("btn-tier-jissen"); if (_bJissen) _bJissen.addEventListener("click", function () {
     view = { tab: "jissen" }; render(); window.scrollTo(0, 0);
   });
   var chb = document.querySelectorAll("[data-chapter]");

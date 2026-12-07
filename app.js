@@ -53,7 +53,22 @@ function baseTopic(t) { return String(t || "").replace(/（(穴埋め|用語判�
 function dictEntryFor(card) {
   var linked = LINKS[card.ch + "::" + card.tp] || LINKS[card.ch + "::" + baseTopic(card.tp)];
   if (linked && DICTMAP[card.ch + "::" + linked]) return DICTMAP[card.ch + "::" + linked];
-  return DICTMAP[card.ch + "::" + baseTopic(card.tp)] || DICTMAP[card.ch + "::" + card.tp] || null;
+  var hit = DICTMAP[card.ch + "::" + baseTopic(card.tp)] || DICTMAP[card.ch + "::" + card.tp];
+  if (hit) return hit;
+  /* 計算辞書 (kdict) entries are keyed by lecture round （計算第6回・
+     第8回）, while 計算 cards carry the textbook chapter （計算第N章） as
+     ch and the round as lr. Without this fallback every 計算 card missed
+     the dictionary entirely (audit H2, 2026-12-07: hit rate 0/314). */
+  if (card.lr) return DICTMAP[card.lr + "::" + baseTopic(card.tp)] || DICTMAP[card.lr + "::" + card.tp] || null;
+  return null;
+}
+/* Topic-level lookup for the 論点 screens: chapter key first, then any
+   card of the topic (which can reach a 計算辞書 entry via its lr key). */
+function dictEntryForTopic(ch, tp, sampleCard) {
+  var de = DICTMAP[ch + "::" + tp];
+  if (de) return de;
+  if (sampleCard) return dictEntryFor(sampleCard);
+  return null;
 }
 function figureFor(card) {
   var f = FIGS[card.ch + "::" + baseTopic(card.tp)];
@@ -103,7 +118,16 @@ var KEISAN_CH_TITLES = {
   "計算第25章": "ストック・オプション等"
 };
 function chapterLabel(ch) { return CHAPTER_TITLES[ch] ? ch + " " + CHAPTER_TITLES[ch] : ch; }
-function chIdx(ch) { var i = CHAPTER_ORDER.indexOf(ch); return i < 0 ? 99 : i; }
+function chIdx(ch) {
+  var i = CHAPTER_ORDER.indexOf(ch);
+  if (i >= 0) return i;
+  /* Chapters outside the legacy fixed list (audit H1: 第12〜26章・計算の
+     全章） sort after it, theory before 計算， each by chapter number —
+     instead of all tying at 99 in arbitrary order. */
+  var m = /(\d+)/.exec(ch);
+  var n = m ? Number(m[1]) : 99;
+  return 100 + (ch.indexOf("計算") === 0 ? 50 : 0) + n;
+}
 
 /* ---------------- dates (JST, study day starts 05:00) ---------------- */
 function jstDateStr(d) {
@@ -1919,7 +1943,19 @@ function renderHome() {
     '<div class="chips">' + planChips + "</div>" +
     '<button type="button" class="bigbtn" id="btn-today" ' + (plan.items.length ? "" : "disabled") + ">" +
     (plan.items.length ? "今日のタスクを始める（" + plan.items.length + "問）" : "今日のタスクは完了") + "</button>" +
-    (plan.items.length ? '<p class="tiny dim" style="margin:10px 2px 0">あと約' + estMin + "分の目安です（残り" + plan.items.length + "問 × 1問約" + Math.round(pace.sec) + "秒" + (pace.estimated ? "・仮のペース" : "・あなたのペース") + "）</p>" : "") + "</section>";
+    (plan.items.length ? '<p class="tiny dim" style="margin:10px 2px 0">あと約' + estMin + "分の目安です（残り" + plan.items.length + "問 × 1問約" + Math.round(pace.sec) + "秒" + (pace.estimated ? "・仮のペース" : "・あなたのペース") + "）</p>" : "") +
+    /* Quick switch for the daily-task size (audit M6): this setting used
+       to live only at the very bottom of the 進捗・設定 tab. Same store
+       and same per-day lock rule as the settings screen (setDailyCount):
+       a change after today's first answer applies from tomorrow. */
+    '<div style="display:flex;align-items:center;gap:8px;margin-top:12px"><span class="tiny dim b" style="flex:none">1日の問題数</span>' +
+    '<div class="seg" style="flex:1" role="group" aria-label="今日のタスクの問題数">' +
+    DAILY_COUNT_CHOICES.map(function (n) {
+      return '<button type="button" data-dailycount="' + n + '" class="' + (loadDailyTask().count === n ? "sel" : "") + '">' + n + "問</button>";
+    }).join("") + "</div></div>" +
+    (loadDailyTask().appliedDate === todayStr() && loadDailyTask().appliedCount && loadDailyTask().appliedCount !== loadDailyTask().count
+      ? '<p class="tiny dim" style="margin:6px 2px 0">今日のタスクは ' + loadDailyTask().appliedCount + '問で作成済みです。変更は明日のタスクから反映されます。</p>' : "") +
+    "</section>";
 
   /* Remaining-time estimate for today's task now lives inside the hero
      card as one small line (2026-11-11 tidy-up: it used to be a separate
@@ -1977,14 +2013,14 @@ function renderHome() {
     }).join("") + "</div>" +
     '<div class="modegrid">' +
     '<button type="button" class="modebtn" id="btn-random">ランダム出題<small>問題数・形式・範囲を選んでシャッフル</small></button>' +
-    '<button type="button" class="modebtn exam" id="btn-exam">本番形式<small>選択問題のみ・最後に一括採点</small></button>' +
+    '<button type="button" class="modebtn exam" id="btn-exam">一括採点（本番形式）<small>選択問題のみ・最後に一括採点</small></button>' +
     "</div></div>";
 
   html += '<section class="glass card"><h2 style="font-size:16.5px">ドリルを始める</h2>' +
     '<div class="modegrid tier3" style="margin-top:10px">' +
     '<button type="button" class="modebtn" id="btn-tier-kiso">基礎<small>基礎デッキを順番に</small></button>' +
     '<button type="button" class="modebtn" id="btn-tier-ouyou">応用<small>実戦デッキ・A・Bのみ</small></button>' +
-    '<button type="button" class="modebtn exam" id="btn-tier-jissen">実践<small>4肢から正しい2つを選ぶ</small></button>' +
+    '<button type="button" class="modebtn exam" id="btn-tier-jissen">組合せ問題（実践）<small>4肢から正しい2つを選ぶ</small></button>' +
     "</div>" +
     '<div class="modegrid">' +
     '<button type="button" class="modebtn" id="btn-all">全問題<small>' + scope.filter(drillable).length + "問を順番に</small></button>" +
@@ -1995,7 +2031,7 @@ function renderHome() {
     "</div>" +
     '<button type="button" id="btn-detail-toggle" aria-expanded="' + (homeDetailOpen ? "true" : "false") + '" style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 2px 2px">' +
     '<span style="flex:1;min-width:0"><span class="b" style="font-size:14.5px">詳細設定</span>' +
-    '<span class="tiny dim" style="display:block;margin-top:2px">デッキ・順番・ランクの絞り込み、ランダム出題、本番形式</span></span>' +
+    '<span class="tiny dim" style="display:block;margin-top:2px">デッキ・順番・ランクの絞り込み、ランダム出題、一括採点</span></span>' +
     '<span class="chev" aria-hidden="true" style="display:inline-block;transition:transform .25s' + (homeDetailOpen ? ";transform:rotate(90deg)" : "") + '">›</span></button>' +
     (homeDetailOpen ? detailPanelHtml : "") +
     "</section>";
@@ -2085,6 +2121,11 @@ function renderHome() {
   document.getElementById("btn-today").addEventListener("click", function () {
     startSession({ mode: "all", order: "sequential", deck: homeDeck, cardIds: plan.items.map(function (c) { return c.id; }), label: "今日のタスク", todayTask: true });
   });
+  var dcq = document.querySelectorAll("[data-dailycount]");
+  for (var dci = 0; dci < dcq.length; dci++) dcq[dci].addEventListener("click", function () {
+    setDailyCount(Number(this.getAttribute("data-dailycount")));
+    renderHome();
+  });
   var bst = document.getElementById("btn-stale");
   if (bst) bst.addEventListener("click", function () { view = { tab: "stale" }; render(); window.scrollTo(0, 0); });
   var bbt = document.getElementById("btn-battle");
@@ -2126,7 +2167,7 @@ function renderHome() {
   });
   var bex = document.getElementById("btn-exam");
   if (bex) bex.addEventListener("click", function () {
-    startSession({ mode: "all", order: homeOrder, rank: homeRank === "all" ? null : homeRank, deck: homeDeck, exam: true, label: "本番形式" });
+    startSession({ mode: "all", order: homeOrder, rank: homeRank === "all" ? null : homeRank, deck: homeDeck, exam: true, label: "一括採点（本番形式）" });
   });
   document.getElementById("btn-focus").addEventListener("click", function () {
     startSession({ mode: "all", order: "sequential", deck: homeDeck, cardIds: focusCards.map(function (c) { return c.id; }), label: "弱点集中ドリル" });
@@ -2214,28 +2255,57 @@ function topicStatusHtml(cards) {
   else parts.push('<span class="tag">未学習</span>');
   return parts.join("");
 }
+/* Chapter list for the 論点 tab, generated from the cards themselves
+   (audit H1, 2026-12-07). The old fixed CHAPTER_ORDER list had gone
+   stale: 30 data chapters （第25章・計算の全章など） were unreachable
+   here, and its 計算第2回・第6回・第8回 buttons pointed at pre-rename
+   names with zero cards — dead buttons that opened a 0-question chapter
+   test. Theory chapters first, then 計算， each by chapter number.
+   Unlearned chapters stay in the list and render disabled （未習）, the
+   same presentation as the home chapter list (audit M4). */
+function topicChapters() {
+  var seen = {}, list = [];
+  CARDS.forEach(function (c) { if (!seen[c.ch]) { seen[c.ch] = 1; list.push(c.ch); } });
+  var num = function (ch) { var m = /(\d+)/.exec(ch); return m ? Number(m[1]) : 999; };
+  list.sort(function (a, b) {
+    var ka = a.indexOf("計算") === 0 ? 1 : 0, kb = b.indexOf("計算") === 0 ? 1 : 0;
+    if (ka !== kb) return ka - kb;
+    return num(a) - num(b);
+  });
+  return list;
+}
+function topicChapterLabel(ch) {
+  if (KEISAN_CH_TITLES[ch]) return ch + " " + KEISAN_CH_TITLES[ch];
+  return chapterLabel(ch);
+}
 function renderTopics() {
-  if (!topicChapter) topicChapter = "第1章";
+  if (!topicChapter || !LEARNED_CHAPTERS[topicChapter]) topicChapter = "第1章";
   var html = '<div class="wrap rise"><h1 class="page serif">論点から選ぶ</h1>' +
     '<p class="sub">章を選ぶと、その章の論点と進み具合が出ます。論点を押すと要点と問題を確認できます。</p>';
-  html += '<div class="seg wrap" style="margin-bottom:4px">' + CHAPTER_ORDER.map(function (ch) {
+  html += '<div class="seg wrap" style="margin-bottom:4px">' + topicChapters().map(function (ch) {
+    if (!LEARNED_CHAPTERS[ch]) return '<button type="button" disabled style="opacity:.45" title="未習（講義が終わると有効になります）">' + esc(ch) + "（未習）</button>";
     return '<button type="button" data-tch="' + esc(ch) + '" class="' + (topicChapter === ch ? "sel" : "") + '">' + esc(ch) + "</button>";
   }).join("") + "</div>";
   var chCards = CARDS.filter(function (c) { return c.ch === topicChapter && drillable(c); });
   var passed = ensureExtras().badges[topicChapter];
-  html += '<section class="glass card"><h2 style="font-size:16.5px">' + esc(chapterLabel(topicChapter)) + "</h2>" +
+  html += '<section class="glass card"><h2 style="font-size:16.5px">' + esc(topicChapterLabel(topicChapter)) + "</h2>" +
     '<div class="maplegend"><span><span class="statusdot" style="background:var(--good)"></span>定着</span>' +
     '<span><span class="statusdot" style="background:var(--accent2)"></span>苦手</span>' +
     '<span><span class="statusdot" style="background:var(--warn)"></span>復習期限</span>' +
     '<span><span class="statusdot" style="background:var(--accent)"></span>学習中</span>' +
     '<span><span class="statusdot" style="background:var(--faint)"></span>未着手</span></div>' +
-    '<button type="button" class="bigbtn" id="btn-chapter-test">章テストを受ける（全' + chCards.length + '問・全形式ミックス）</button>' +
+    '<button type="button" class="bigbtn" id="btn-chapter-test"' + (chCards.length ? "" : " disabled") + '>章テストを受ける（全' + chCards.length + '問・全形式ミックス）</button>' +
     '<p class="tiny dim" style="margin:8px 2px 0">この章の全問題をシャッフルして出題します。正答率80%以上で合格です。' + (passed ? '（合格済み: 正答率' + Math.round(passed.rate * 100) + '%）' : "") + "</p>";
   topicAgg(topicChapter).forEach(function (t) {
-    var de = DICTMAP[topicChapter + "::" + t.tp];
+    var de = dictEntryForTopic(topicChapter, t.tp, t.cards[0]);
     var info = topicStatusInfo(t.cards);
+    /* The row count is the drillable count — the same number the detail
+       screen's この論点だけ解く shows (audit M4: the old row used the raw
+       total, which also counts frozen/excluded cards, so the two screens
+       disagreed). The raw total stays visible in parentheses. */
+    var dcount = t.cards.filter(drillable).length;
     html += '<button type="button" class="rowline" data-opentopic="' + esc(t.tp) + '"><span class="statusdot" style="background:' + info.color + '" aria-hidden="true"></span><span class="grow"><span class="ttl">' + esc(t.tp) + "</span>" +
-      '<span class="meta" style="display:block">' + t.cards.length + "問" + (de ? " ・ ランク" + esc(de.rank) : "") + " ・ " + info.label + "</span></span>" +
+      '<span class="meta" style="display:block">' + dcount + "問" + (dcount !== t.cards.length ? "（全" + t.cards.length + "問）" : "") + (de ? " ・ ランク" + esc(de.rank) : "") + " ・ " + info.label + "</span></span>" +
       topicStatusHtml(t.cards) + '<span class="chev">›</span></button>';
   });
   html += "</section></div>" + tabbarHtml("topics");
@@ -2267,8 +2337,10 @@ function figureHtml(fig, heading) {
 }
 function renderTopicDetail() {
   var ch = view.chapter, tp = view.topic;
-  var cards = CARDS.filter(function (c) { return c.ch === ch && baseTopic(c.tp) === tp && c.f !== "mcq2"; });
-  var de = DICTMAP[ch + "::" + tp];
+  /* ch can also be a 計算 lecture round when arriving from a dictionary
+     suggestion (kdict chapters are rounds); those cards match via lr. */
+  var cards = CARDS.filter(function (c) { return (c.ch === ch || c.lr === ch) && baseTopic(c.tp) === tp && c.f !== "mcq2"; });
+  var de = dictEntryForTopic(ch, tp, cards[0]);
   var fig = FIGS[ch + "::" + tp] || (cards.length ? figureFor(cards[0]) : null);
   var s = cardStats(cards);
   var drillCards = cards.filter(drillable);
@@ -2287,8 +2359,16 @@ function renderTopicDetail() {
     '<button type="button" class="bigbtn ghost" id="btn-chapter-drill">' + esc(ch) + " 全体を解く</button></section>";
   html += '<section class="glass card"><h2 style="font-size:15.5px">問題一覧</h2>';
   cards.forEach(function (c) {
-    html += '<div class="rowline"><span class="grow"><span class="ttl" style="white-space:normal">' + esc(c.q) + "</span>" +
-      '<span class="meta" style="display:block">' + esc(FORMAT_LABELS[c.f] || c.f) + " ・ ランク" + esc(c.rk) + " ・ " + esc(DECK_LABELS[c.d]) + "</span></span>" + resultBadge(c) + "</div>";
+    /* Drillable rows are buttons: tapping one starts the topic session
+       from that card (audit M3 — the list used to be display-only, so a
+       single question could not be picked out). Frozen/excluded cards
+       stay plain rows. */
+    var canDrill = drillable(c);
+    var inner = '<span class="grow"><span class="ttl" style="white-space:normal">' + esc(c.q) + "</span>" +
+      '<span class="meta" style="display:block">' + esc(FORMAT_LABELS[c.f] || c.f) + " ・ ランク" + esc(c.rk) + " ・ " + esc(DECK_LABELS[c.d]) + "</span></span>" + resultBadge(c) + (canDrill ? '<span class="chev">›</span>' : "");
+    html += canDrill
+      ? '<button type="button" class="rowline" data-card-drill="' + c.id + '">' + inner + "</button>"
+      : '<div class="rowline">' + inner + "</div>";
   });
   html += "</section></div>" + tabbarHtml("topics");
   appEl().innerHTML = html;
@@ -2299,13 +2379,32 @@ function renderTopicDetail() {
     startSession({ mode: "all", chapter: ch, topic: tp, order: "sequential", deck: "all", cardIds: drillCards.map(function (c) { return c.id; }), label: ch + " " + tp });
   });
   document.getElementById("btn-chapter-drill").addEventListener("click", function () {
-    startSession({ mode: "chapter", chapter: ch, order: "sequential", deck: "all", label: chapterLabel(ch) + " 全体" });
+    if (CARDS.some(function (c) { return c.ch === ch; })) {
+      startSession({ mode: "chapter", chapter: ch, order: "sequential", deck: "all", label: chapterLabel(ch) + " 全体" });
+    } else {
+      /* Round-keyed page (arrived from a 計算辞書 suggestion): 「全体」
+         means every drillable card carrying this lecture round as lr —
+         a chapter-mode session would match zero cards by ch. */
+      var ids = CARDS.filter(function (c) { return c.lr === ch && drillable(c); }).map(function (c) { return c.id; });
+      startSession({ mode: "all", order: "sequential", deck: "all", cardIds: ids, label: ch + " 全体" });
+    }
+  });
+  var cdb = document.querySelectorAll("[data-card-drill]");
+  for (var cdi = 0; cdi < cdb.length; cdi++) cdb[cdi].addEventListener("click", function () {
+    var id = Number(this.getAttribute("data-card-drill"));
+    var ix = -1;
+    for (var k = 0; k < drillCards.length; k++) if (drillCards[k].id === id) ix = k;
+    if (ix < 0) return;
+    var ordered = drillCards.slice(ix).concat(drillCards.slice(0, ix));
+    startSession({ mode: "all", chapter: ch, topic: tp, order: "sequential", deck: "all", cardIds: ordered.map(function (c) { return c.id; }), label: ch + " " + tp });
   });
 }
 
 /* ---------------- dict / search ---------------- */
 function dictCardHtml(e) {
-  var cards = CARDS.filter(function (c) { return c.ch === e.chapter && baseTopic(c.tp) === e.topic && c.f !== "mcq2"; });
+  /* 計算辞書 entries are keyed by lecture round; their cards match via lr
+     (audit H2 — with ch-only matching the drill button never appeared). */
+  var cards = CARDS.filter(function (c) { return (c.ch === e.chapter || c.lr === e.chapter) && baseTopic(c.tp) === e.topic && c.f !== "mcq2"; });
   var fig = FIGS[e.chapter + "::" + e.topic];
   var id = "fig-" + Math.random().toString(36).slice(2, 9);
   var h = '<section class="glass card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
@@ -2329,13 +2428,33 @@ function dictCardHtml(e) {
 function dictItems() {
   var items = [];
   var all = DATA.dict.concat(DATA.kdict);
+  var covered = {};
   CHAPTER_ORDER.forEach(function (ch) {
     var entries = all.filter(function (e) { return e.chapter === ch; });
     if (!entries.length) return;
+    covered[ch] = 1;
     items.push({ h: ch });
     entries.forEach(function (e) { items.push({ e: e }); });
   });
+  /* Dictionary chapters missing from CHAPTER_ORDER are appended instead
+     of silently vanishing from the browse list. */
+  var restChs = [];
+  all.forEach(function (e) { if (!covered[e.chapter] && restChs.indexOf(e.chapter) < 0) restChs.push(e.chapter); });
+  restChs.forEach(function (ch) {
+    items.push({ h: ch });
+    all.filter(function (e) { return e.chapter === ch; }).forEach(function (e) { items.push({ e: e }); });
+  });
   return items;
+}
+/* Per-chapter cumulative entry counts for the browse jump chips
+   (audit M5): cum = entries rendered up to and including that chapter. */
+function dictChapterJumps() {
+  var jumps = [], cum = 0, cur = null;
+  dictItems().forEach(function (it) {
+    if (it.h) { cur = { ch: it.h, cum: 0 }; jumps.push(cur); }
+    else { cum++; if (cur) cur.cum = cum; }
+  });
+  return jumps;
 }
 var DICT_CHUNK = 24;
 function dictChunkHtml(skip, count) {
@@ -2343,7 +2462,7 @@ function dictChunkHtml(skip, count) {
   for (var i = 0; i < items.length; i++) {
     var it = items[i];
     if (it.h) {
-      if (seen >= skip && seen < skip + count) out += '<h2 class="serif" style="font-size:17px;margin:22px 2px 0">' + esc(chapterLabel(it.h)) + "</h2>";
+      if (seen >= skip && seen < skip + count) out += '<h2 class="serif" id="dict-h-' + esc(it.h) + '" style="font-size:17px;margin:22px 2px 0">' + esc(chapterLabel(it.h)) + "</h2>";
       continue;
     }
     if (seen >= skip && seen < skip + count) out += dictCardHtml(it.e);
@@ -2378,7 +2497,7 @@ function bindDictButtons(scope) {
   var dd = scope.querySelectorAll("[data-dictdrill]");
   for (var j = 0; j < dd.length; j++) dd[j].addEventListener("click", function () {
     var parts = this.getAttribute("data-dictdrill").split("::");
-    var cards = CARDS.filter(function (c) { return c.ch === parts[0] && baseTopic(c.tp) === parts.slice(1).join("::"); });
+    var cards = CARDS.filter(function (c) { return (c.ch === parts[0] || c.lr === parts[0]) && baseTopic(c.tp) === parts.slice(1).join("::"); });
     if (cards.length) startSession({ mode: "all", chapter: parts[0], topic: parts.slice(1).join("::"), order: "sequential", deck: "all", cardIds: cards.map(function (c) { return c.id; }), label: parts[0] + " " + parts.slice(1).join("::") });
   });
   var gt = scope.querySelectorAll("[data-gotopic]");
@@ -2397,7 +2516,7 @@ function renderDict() {
   var caret = null;
   if (hadFocus) { try { caret = prevInput.selectionStart; } catch (e) {} }
   var html = '<div class="wrap rise"><h1 class="page serif">論点辞書・検索</h1>' +
-    '<p class="sub">論点名・キーワード・問題文から探せます。全155論点（理論135・計算20）の要点を収録しています。</p>' +
+    '<p class="sub">論点名・キーワード・問題文から探せます。全' + (DATA.dict.length + DATA.kdict.length) + '論点（理論' + DATA.dict.length + '・計算' + DATA.kdict.length + '）の要点を収録しています。</p>' +
     '<form id="search-form" style="display:flex;gap:8px"><input class="searchbox" style="flex:1" id="search-input" type="search" placeholder="例: 継続性、引当金、正味売却価額…" value="' + esc(dictDraft) + '" aria-label="検索キーワード" autocomplete="off"><button type="submit" class="minibtn" style="padding:0 20px;font-size:15px">検索</button></form><div id="dict-suggest" class="suggestbox glass"></div><div id="dict-body">';
   if (dictResults) {
     var tps = dictResults.topics, cds = dictResults.cards;
@@ -2418,6 +2537,12 @@ function renderDict() {
        cards at once (with their figure subtrees) is what overloaded the iOS
        WebKit renderer until Safari killed the page; the rest is appended in
        chunks via the もっと表示 button (bindDictButtons / dictChunkHtml). */
+    /* Chapter jump chips (audit M5): reaching a late chapter used to take
+       up to seven もっと表示 taps plus a long scroll. A chip expands the
+       list through that chapter and scrolls to its heading. */
+    html += '<div class="seg wrap" style="margin:14px 0 2px" role="group" aria-label="章へジャンプ">' + dictChapterJumps().map(function (j) {
+      return '<button type="button" data-dictjump="' + esc(j.ch) + '" data-dictcum="' + j.cum + '">' + esc(j.ch) + "</button>";
+    }).join("") + "</div>";
     html += dictChunkHtml(0, dictShown);
     html += dictMoreHtml();
   }
@@ -2475,6 +2600,14 @@ function renderDict() {
     renderDict();
   });
   bindDictButtons(document);
+  var djb = document.querySelectorAll("[data-dictjump]");
+  for (var dji = 0; dji < djb.length; dji++) djb[dji].addEventListener("click", function () {
+    var ch = this.getAttribute("data-dictjump");
+    var cum = Number(this.getAttribute("data-dictcum"));
+    if (cum > dictShown) { dictShown = cum; renderDict(); }
+    var target = document.getElementById("dict-h-" + ch);
+    if (target && target.scrollIntoView) { try { target.scrollIntoView(); } catch (e) {} }
+  });
   var moreBtn = document.getElementById("btn-dict-more");
   if (moreBtn) moreBtn.addEventListener("click", function () {
     var from = dictShown;
@@ -2632,13 +2765,18 @@ function overconfidentHtml() {
 }
 function badgesHtml() {
   var badges = ensureExtras().badges;
-  var cells = CHAPTER_ORDER.map(function (ch) {
+  /* Chapter tests are now open for every learned chapter (audit H1), so
+     the grid also lists any badge earned outside the legacy fixed list —
+     otherwise a pass in e.g. 計算第9章 would be recorded but invisible. */
+  var order = CHAPTER_ORDER.slice();
+  Object.keys(badges).forEach(function (ch) { if (order.indexOf(ch) < 0) order.push(ch); });
+  var cells = order.map(function (ch) {
     var b = badges[ch];
     return '<span class="badgecell' + (b ? " earned" : "") + '">' + (b ? "✓ " : "") + esc(ch) + (b ? " 合格" : "") + "</span>";
   }).join("");
-  var earned = CHAPTER_ORDER.filter(function (ch) { return badges[ch]; }).length;
+  var earned = order.filter(function (ch) { return badges[ch]; }).length;
   return '<section class="glass card"><h2 style="font-size:16.5px">章バッジ</h2>' +
-    '<p class="small dim" style="margin:6px 0 10px">章テストで正答率80%以上を取った章にバッジが付きます（' + earned + " / " + CHAPTER_ORDER.length + '章）。</p>' +
+    '<p class="small dim" style="margin:6px 0 10px">章テストで正答率80%以上を取った章にバッジが付きます（' + earned + " / " + order.length + '章）。</p>' +
     '<div style="display:flex;flex-wrap:wrap;gap:7px">' + cells + "</div></section>";
 }
 function reportsHtml() {
@@ -3471,7 +3609,7 @@ function renderSession() {
     (!redoing && (reviewing ? S.viewIdx > 0 : S.idx > 0) ? '<button type="button" class="pausebtn" id="btn-prev-q">‹ 前の問題</button>' : "") +
     (S.spec.timeLimitSec ? '<span class="timerpill"><span id="limit-clock" class="tnum">' + fmtClock(Math.max(0, S.spec.timeLimitSec - S.elapsed)) + '</span><span class="st">制限時間の残り</span></span>' : "") +
     '<span class="tiny dim">' + (S.spec.label ? esc(S.spec.label) + " ・ " : "") + "画面を離れている間は数えません</span></div>";
-  if (isExam) html += '<p class="small b" style="color:var(--accent2);margin:8px 2px 0">本番形式: 解いている間は正解を表示しません（答え合わせは最後に一括）</p>';
+  if (isExam) html += '<p class="small b" style="color:var(--accent2);margin:8px 2px 0">一括採点（本番形式）: 解いている間は正解を表示しません（答え合わせは最後に一括）</p>';
   if (reviewing) html += '<p class="small b" style="margin:8px 2px 0">' + (dispIdx + 1) + "問目を見返し中です（見ているだけでは記録は変わりません）</p>";
   if (redoing) html += '<p class="small b" style="color:var(--accent2);margin:8px 2px 0">' + (dispIdx + 1) + '問目を回答し直しています。新しい回答で記録が更新されます。 <button type="button" class="minibtn grey" id="btn-redo-cancel">やめる（見返しに戻る）</button></p>';
 
@@ -3518,11 +3656,19 @@ function renderSession() {
     if (autoCorrect && S.confidence === "guess") html += '<div class="notice warnbox">「あやふや」のまま正解でした。まぐれの可能性があるので、定着カウントには入れず、3日後に短い間隔でもう一度出します。</div>';
     html += '<p class="explabel">解説</p><p class="expl">' + hlExpl(card.ex, card) + "</p>";
     if (tags.length) html += '<div class="srctags"><span class="tiny dim">出典:</span>' + tags.map(function (t) { return '<span class="chip">' + esc(t) + "</span>"; }).join("") + "</div>";
-    if (card.pg) html += '<p class="small dim" style="margin-top:10px">テキスト該当ページ: <span class="b" style="color:var(--ink)">' + esc(card.pg) + "</span></p>";
     var pdfNo = function (s) { var m = String(s || "").match(/PDF p\.(\d+)/); return m ? m[1] : null; };
-    if (de && de.textPage && pdfNo(de.textPage) !== pdfNo(card.pg)) html += '<p class="small dim" style="margin-top:2px">論点辞書: <span class="b" style="color:var(--ink)">' + esc(de.textPage) + "</span></p>";
+    var pgLines = "";
+    if (card.pg) pgLines += '<p class="small dim" style="margin:6px 0 0">テキスト該当ページ: <span class="b" style="color:var(--ink)">' + esc(card.pg) + "</span></p>";
+    if (de && de.textPage && pdfNo(de.textPage) !== pdfNo(card.pg)) pgLines += '<p class="small dim" style="margin:2px 0 0">論点辞書: <span class="b" style="color:var(--ink)">' + esc(de.textPage) + "</span></p>";
+    /* Page references are lookup-only information; folded by default so
+       the answer box leads with verdict → choices → explanation instead
+       of reference lines (audit M2). One tap reopens them. */
+    if (pgLines) html += '<details style="margin-top:10px"><summary class="small dim" style="cursor:pointer">テキストの該当ページ</summary>' + pgLines + "</details>";
     html += figureHtml(fig, "テキストの図で確認");
     if (de) html += '<button type="button" class="bigbtn ghost" id="btn-dict-open">この論点の辞書を開く</button>';
+    /* No dictionary entry: say so where the button would have been,
+       instead of the affordance silently vanishing (audit H2). */
+    else html += '<p class="tiny dim" style="margin-top:10px">この論点の辞書は未収録です' + (memoLinkFor(card) ? "（下の講義メモで周辺を確認できます）" : "") + "</p>";
     html += memoBtnHtml(card);
     html += '<div style="margin-top:16px;border-top:1px dashed var(--border);padding-top:12px">' +
       '<label for="memo-input" class="tiny dim b">自分のメモ（このカードだけに残ります）</label>' +
@@ -3689,6 +3835,10 @@ function renderSession() {
     var cb = document.querySelectorAll("[data-choice]");
     for (var k = 0; k < cb.length; k++) cb[k].addEventListener("click", function () {
       S.pickedChoice = this.getAttribute("data-choice"); S.revealed = true;
+      /* On a miss, open the choice list by default so the learner's own
+         pick and the correct limb sit side by side without an extra tap
+         (audit M2). A correct pick keeps the list closed, as before. */
+      if (info && S.pickedChoice !== info.answer) S.choicesOpen = true;
       renderSession(); window.scrollTo(0, 0);
     });
     return;
@@ -3748,7 +3898,7 @@ function renderDone() {
       '<span class="pill busy"><span class="dot"></span>あやふや <strong>' + S.tally.shaky + "</strong></span>" +
       '<span class="pill off"><span class="dot"></span>分からなかった <strong>' + S.tally.missed + "</strong></span>";
   var html = '<div class="wrap rise"><section class="glass card" style="margin-top:22px;text-align:center">' +
-    '<h2 class="serif" style="font-size:22px">' + (isExam ? "本番形式 — 結果" : "おつかれさまでした") + "</h2>" +
+    '<h2 class="serif" style="font-size:22px">' + (isExam ? "一括採点（本番形式）— 結果" : "おつかれさまでした") + "</h2>" +
     '<p class="dim" style="margin:8px 0 0">' + esc(S.spec.label || "ドリル") + " ・ " + S.cards.length + "問 ・ " + esc(fmtDur(S.elapsed)) + "</p>" +
     '<div style="display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap">' + pillsHtml + "</div>";
   if (!isExam) {
@@ -3855,7 +4005,7 @@ function renderJissenSetup() {
   }
   var html = '<div class="wrap rise">';
   html += '<div class="sess-head"><button type="button" class="xbtn" id="btn-j-back" aria-label="ホームに戻る">‹</button>' +
-    '<h1 class="page serif" style="margin:0;font-size:22px">実践（本番形式）</h1></div>';
+    '<h1 class="page serif" style="margin:0;font-size:22px">実践（組合せ問題）</h1></div>';
   html += '<p class="sub" style="margin-top:8px">短答式の組合せ問題と同じ作りです。4つの記述から正しいものを2つ選びます（組合せは6通り＝実質6択）。出題は理論のみ・章ミックスのランダムです。結果は通常の学習記録（復習間隔）には混ぜず、この端末にだけ履歴を残します。</p>';
   html += '<section class="glass card"><h2 style="font-size:16.5px">回答形式</h2>' +
     segRow("format", [{ v: "direct", label: "2つ直接選択" }, { v: "combo", label: "6択（組合せ）" }]) +

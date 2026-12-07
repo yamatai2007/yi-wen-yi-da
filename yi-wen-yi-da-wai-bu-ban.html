@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8" />
-<meta name="qa-app-version" content="qa-app-v58">
+<meta name="qa-app-version" content="qa-app-v59">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <script>/* Apply a manually fixed display mode (設定の表示モード) before first paint, so a fixed dark/light choice never flashes the system scheme. */
@@ -692,7 +692,10 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
 </div>
 <script>
 /* v51 boot loader: cards-data.json を取得して window.QA_DATA に入れてから app.js を読み込む。
-   データ(JSON)の文法エラーはここで捕捉され、アプリ全体が無言で止まることはなくなった。 */
+   データ(JSON)の文法エラーはここで捕捉され、アプリ全体が無言で止まることはなくなった。
+   v59: cards-data.json と app.js を並列に取得する（旧フローは JSON の完了を待ってから
+   app.js を取りに行く直列で、初回起動では約3MB分のダウンロードが縦に並んでいた）。
+   app.js は読み込み時点で window.QA_DATA を参照するため、実行は両方そろってから。 */
 (function () {
   function fail() {
     var el = document.getElementById("qa-boot-error");
@@ -700,20 +703,22 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
     var boot = document.querySelector("#app .boot");
     if (boot) boot.textContent = "読み込みに失敗しました";
   }
-  function loadApp() {
-    var s = document.createElement("script");
-    s.src = "app.js";
-    s.onerror = fail;
-    document.body.appendChild(s);
-  }
   if (!window.fetch) { fail(); return; }
-  fetch("cards-data.json").then(function (r) {
+  var dataP = fetch("cards-data.json").then(function (r) {
     if (!r.ok) throw new Error("cards-data.json HTTP " + r.status);
     return r.json();
-  }).then(function (data) {
+  });
+  var appP = fetch("app.js").then(function (r) {
+    if (!r.ok) throw new Error("app.js HTTP " + r.status);
+    return r.text();
+  });
+  Promise.all([dataP, appP]).then(function (res) {
+    var data = res[0];
     if (!data || !data.cards || !data.cards.length) throw new Error("cards-data.json has no cards");
     window.QA_DATA = data;
-    loadApp();
+    var s = document.createElement("script");
+    s.textContent = res[1];
+    document.body.appendChild(s);
   }).catch(function () { fail(); });
 })();
 </script>

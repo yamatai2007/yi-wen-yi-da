@@ -1164,6 +1164,7 @@ var homeChaptersOpen = false; /* home: the chapter list starts collapsed behind 
 var homeChapterSide = "theory"; /* home: 章から選ぶ side filter — theory | keisan (2026-11-12, user request) */
 var weakTopicsOpen = false; /* home: 苦手な論点 starts collapsed behind a toggle, like 中断中 (2026-11-12, user request) */
 var topicChapter = null, dictQuery = "", dictResults = null, dictDraft = "";
+var topicQuery = "", topicSubject = "all"; /* 論点タブの検索キーワードと科目フィルタ。dictDraft と同じくグローバルに保持し、タブを離れて戻っても（詳細から戻っても）絞り込みが残る。 */
 var dictShown = 24; /* browse mode: how many dictionary entries are in the DOM (grows via もっと表示) */
 var appEl = function () { return document.getElementById("app"); };
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (m) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]; }); }
@@ -2278,50 +2279,157 @@ function topicChapterLabel(ch) {
   if (KEISAN_CH_TITLES[ch]) return ch + " " + KEISAN_CH_TITLES[ch];
   return chapterLabel(ch);
 }
+/* One topic row, shared by the chapter view and the search results.
+   The row count is the drillable count — the same number the detail
+   screen's この論点だけ解く shows (audit M4: the old row used the raw
+   total, which also counts frozen/excluded cards, so the two screens
+   disagreed). The raw total stays visible in parentheses. Search rows
+   also carry their chapter in the meta line (showChapter). */
+function topicRowHtml(ch, t, showChapter) {
+  var de = dictEntryForTopic(ch, t.tp, t.cards[0]);
+  var info = topicStatusInfo(t.cards);
+  var dcount = t.cards.filter(drillable).length;
+  var meta = (showChapter ? esc(topicChapterLabel(ch)) + " ・ " : "") +
+    dcount + "問" + (dcount !== t.cards.length ? "（全" + t.cards.length + "問）" : "") +
+    (de ? " ・ ランク" + esc(de.rank) : "") + " ・ " + info.label +
+    (!LEARNED_CHAPTERS[ch] ? " ・ 未習" : "");
+  return '<button type="button" class="rowline" data-opentopic="' + esc(t.tp) + '" data-opench="' + esc(ch) + '"><span class="statusdot" style="background:' + info.color + '" aria-hidden="true"></span><span class="grow"><span class="ttl">' + esc(t.tp) + "</span>" +
+    '<span class="meta" style="display:block">' + meta + "</span></span>" +
+    topicStatusHtml(t.cards) + '<span class="chev">›</span></button>';
+}
+/* Flat index of every topic in the tab, built once from the same
+   topicAgg data the chapter view lists. The haystack is what the
+   search matches against: topic name, chapter name + title, and the
+   dictionary entry's keywords (and its topic name, which can differ
+   from the card topic via LINKS / the 計算 round fallback). */
+var _topicIndex = null;
+function topicIndex() {
+  if (_topicIndex) return _topicIndex;
+  var idx = [];
+  topicChapters().forEach(function (ch) {
+    var label = topicChapterLabel(ch);
+    topicAgg(ch).forEach(function (t) {
+      var de = dictEntryForTopic(ch, t.tp, t.cards[0]);
+      var hay = [t.tp, ch, label];
+      if (de) {
+        hay.push(de.topic);
+        (de.keywords || []).forEach(function (k) { hay.push(k); });
+      }
+      idx.push({ ch: ch, tp: t.tp, cards: t.cards, keisan: ch.indexOf("計算") === 0, hay: hay.join("\n").toLowerCase() });
+    });
+  });
+  _topicIndex = idx;
+  return idx;
+}
+function topicSearching() { return topicQuery.trim() !== "" || topicSubject !== "all"; }
+function topicFiltered() {
+  var toks = topicQuery.trim().toLowerCase().split(/[\s　]+/).filter(function (s) { return s !== ""; });
+  return topicIndex().filter(function (e) {
+    if (topicSubject === "theory" && e.keisan) return false;
+    if (topicSubject === "keisan" && !e.keisan) return false;
+    return toks.every(function (tok) { return e.hay.indexOf(tok) >= 0; });
+  });
+}
+var TOPIC_RESULT_CAP = 200;
+function renderTopicsBody() {
+  var body = document.getElementById("topics-body");
+  if (!body) return;
+  var html = "";
+  if (!topicSearching()) {
+    html += '<div class="seg wrap" style="margin-bottom:4px">' + topicChapters().map(function (ch) {
+      if (!LEARNED_CHAPTERS[ch]) return '<button type="button" disabled style="opacity:.45" title="未習（講義が終わると有効になります）">' + esc(ch) + "（未習）</button>";
+      return '<button type="button" data-tch="' + esc(ch) + '" class="' + (topicChapter === ch ? "sel" : "") + '">' + esc(ch) + "</button>";
+    }).join("") + "</div>";
+    var chCards = CARDS.filter(function (c) { return c.ch === topicChapter && drillable(c); });
+    var passed = ensureExtras().badges[topicChapter];
+    html += '<section class="glass card"><h2 style="font-size:16.5px">' + esc(topicChapterLabel(topicChapter)) + "</h2>" +
+      '<div class="maplegend"><span><span class="statusdot" style="background:var(--good)"></span>定着</span>' +
+      '<span><span class="statusdot" style="background:var(--accent2)"></span>苦手</span>' +
+      '<span><span class="statusdot" style="background:var(--warn)"></span>復習期限</span>' +
+      '<span><span class="statusdot" style="background:var(--accent)"></span>学習中</span>' +
+      '<span><span class="statusdot" style="background:var(--faint)"></span>未着手</span></div>' +
+      '<button type="button" class="bigbtn" id="btn-chapter-test"' + (chCards.length ? "" : " disabled") + '>章テストを受ける（全' + chCards.length + '問・全形式ミックス）</button>' +
+      '<p class="tiny dim" style="margin:8px 2px 0">この章の全問題をシャッフルして出題します。正答率80%以上で合格です。' + (passed ? '（合格済み: 正答率' + Math.round(passed.rate * 100) + '%）' : "") + "</p>";
+    topicAgg(topicChapter).forEach(function (t) { html += topicRowHtml(topicChapter, t, false); });
+    html += "</section>";
+    body.innerHTML = html;
+    var bs = body.querySelectorAll("[data-tch]");
+    for (var i = 0; i < bs.length; i++) bs[i].addEventListener("click", function () { topicChapter = this.getAttribute("data-tch"); render(); });
+    var ct = document.getElementById("btn-chapter-test");
+    if (ct) ct.addEventListener("click", function () {
+      var ids = shuffleArr(chCards.slice()).map(function (c) { return c.id; });
+      startSession({ mode: "all", order: "random", deck: "all", cardIds: ids, label: topicChapter + " 章テスト", chapterTest: topicChapter });
+    });
+  } else {
+    var hits = topicFiltered();
+    var total = topicIndex().length;
+    html += '<p class="small dim" style="margin:2px 2px 10px">' +
+      (topicQuery.trim() ? "「" + esc(topicQuery.trim()) + "」" : "") +
+      (topicSubject === "theory" ? "理論" : topicSubject === "keisan" ? "計算" : "") +
+      "の論点 " + hits.length + "件（全" + total + "件中）" +
+      (hits.length > TOPIC_RESULT_CAP ? " ・ 上位" + TOPIC_RESULT_CAP + "件を表示（キーワードを絞ると残りも出ます）" : "") +
+      ' <button type="button" class="minibtn" id="btn-topic-clear" style="margin-left:6px">条件をクリア</button></p>';
+    if (!hits.length) {
+      html += '<section class="glass card"><p class="dim" style="margin:0">一致する論点はありませんでした。キーワードを短くするか、科目フィルタを「全部」に戻して試してください。</p></section>';
+    } else {
+      html += '<section class="glass card">';
+      hits.slice(0, TOPIC_RESULT_CAP).forEach(function (e) { html += topicRowHtml(e.ch, { tp: e.tp, cards: e.cards }, true); });
+      html += "</section>";
+    }
+    body.innerHTML = html;
+    var clr = document.getElementById("btn-topic-clear");
+    if (clr) clr.addEventListener("click", function () {
+      topicQuery = ""; topicSubject = "all";
+      var inp = document.getElementById("topic-search");
+      if (inp) inp.value = "";
+      var seg = document.getElementById("topic-subject-seg");
+      if (seg) { var sb = seg.querySelectorAll("[data-tsubj]"); for (var s = 0; s < sb.length; s++) sb[s].className = sb[s].getAttribute("data-tsubj") === "all" ? "sel" : ""; }
+      renderTopicsBody();
+    });
+  }
+  var os = body.querySelectorAll("[data-opentopic]");
+  for (var j = 0; j < os.length; j++) os[j].addEventListener("click", function () {
+    var ch = this.getAttribute("data-opench") || topicChapter;
+    topicChapter = ch;
+    view = { tab: "topic", chapter: ch, topic: this.getAttribute("data-opentopic") }; render(); window.scrollTo(0, 0);
+  });
+}
 function renderTopics() {
   if (!topicChapter || !LEARNED_CHAPTERS[topicChapter]) topicChapter = "第1章";
+  /* Like renderDict: a background sync can re-render this tab mid-typing.
+     Capture focus/caret so the search box survives the re-render. (Most
+     keystrokes never reach here — the input handler only re-renders
+     #topics-body, leaving the input element itself untouched.) */
+  var prevInput = document.getElementById("topic-search");
+  var hadFocus = !!(prevInput && document.activeElement === prevInput);
+  var caret = null;
+  if (hadFocus) { try { caret = prevInput.selectionStart; } catch (e) {} }
+  var subjBtn = function (key, label) {
+    return '<button type="button" data-tsubj="' + key + '" class="' + (topicSubject === key ? "sel" : "") + '">' + label + "</button>";
+  };
   var html = '<div class="wrap rise"><h1 class="page serif">論点から選ぶ</h1>' +
-    '<p class="sub">章を選ぶと、その章の論点と進み具合が出ます。論点を押すと要点と問題を確認できます。</p>';
-  html += '<div class="seg wrap" style="margin-bottom:4px">' + topicChapters().map(function (ch) {
-    if (!LEARNED_CHAPTERS[ch]) return '<button type="button" disabled style="opacity:.45" title="未習（講義が終わると有効になります）">' + esc(ch) + "（未習）</button>";
-    return '<button type="button" data-tch="' + esc(ch) + '" class="' + (topicChapter === ch ? "sel" : "") + '">' + esc(ch) + "</button>";
-  }).join("") + "</div>";
-  var chCards = CARDS.filter(function (c) { return c.ch === topicChapter && drillable(c); });
-  var passed = ensureExtras().badges[topicChapter];
-  html += '<section class="glass card"><h2 style="font-size:16.5px">' + esc(topicChapterLabel(topicChapter)) + "</h2>" +
-    '<div class="maplegend"><span><span class="statusdot" style="background:var(--good)"></span>定着</span>' +
-    '<span><span class="statusdot" style="background:var(--accent2)"></span>苦手</span>' +
-    '<span><span class="statusdot" style="background:var(--warn)"></span>復習期限</span>' +
-    '<span><span class="statusdot" style="background:var(--accent)"></span>学習中</span>' +
-    '<span><span class="statusdot" style="background:var(--faint)"></span>未着手</span></div>' +
-    '<button type="button" class="bigbtn" id="btn-chapter-test"' + (chCards.length ? "" : " disabled") + '>章テストを受ける（全' + chCards.length + '問・全形式ミックス）</button>' +
-    '<p class="tiny dim" style="margin:8px 2px 0">この章の全問題をシャッフルして出題します。正答率80%以上で合格です。' + (passed ? '（合格済み: 正答率' + Math.round(passed.rate * 100) + '%）' : "") + "</p>";
-  topicAgg(topicChapter).forEach(function (t) {
-    var de = dictEntryForTopic(topicChapter, t.tp, t.cards[0]);
-    var info = topicStatusInfo(t.cards);
-    /* The row count is the drillable count — the same number the detail
-       screen's この論点だけ解く shows (audit M4: the old row used the raw
-       total, which also counts frozen/excluded cards, so the two screens
-       disagreed). The raw total stays visible in parentheses. */
-    var dcount = t.cards.filter(drillable).length;
-    html += '<button type="button" class="rowline" data-opentopic="' + esc(t.tp) + '"><span class="statusdot" style="background:' + info.color + '" aria-hidden="true"></span><span class="grow"><span class="ttl">' + esc(t.tp) + "</span>" +
-      '<span class="meta" style="display:block">' + dcount + "問" + (dcount !== t.cards.length ? "（全" + t.cards.length + "問）" : "") + (de ? " ・ ランク" + esc(de.rank) : "") + " ・ " + info.label + "</span></span>" +
-      topicStatusHtml(t.cards) + '<span class="chev">›</span></button>';
-  });
-  html += "</section></div>" + tabbarHtml("topics");
+    '<p class="sub">検索で論点名・キーワードから直接探すか、章を選んでたどるか、どちらでも探せます。論点を押すと要点と問題を確認できます。</p>' +
+    '<input class="searchbox" id="topic-search" type="search" placeholder="例: 引当金、退職給付、ゴーイングコンサーン…" value="' + esc(topicQuery) + '" aria-label="論点を検索" autocomplete="off" style="margin-bottom:10px">' +
+    '<div class="seg" id="topic-subject-seg" role="group" aria-label="科目で絞り込む" style="margin-bottom:12px">' +
+    subjBtn("all", "全部") + subjBtn("theory", "理論") + subjBtn("keisan", "計算") + "</div>" +
+    '<div id="topics-body"></div>';
+  html += "</div>" + tabbarHtml("topics");
   appEl().innerHTML = html;
   applyViewSlide();
   bindTabs();
-  var bs = document.querySelectorAll("[data-tch]");
-  for (var i = 0; i < bs.length; i++) bs[i].addEventListener("click", function () { topicChapter = this.getAttribute("data-tch"); render(); });
-  var os = document.querySelectorAll("[data-opentopic]");
-  for (var j = 0; j < os.length; j++) os[j].addEventListener("click", function () {
-    view = { tab: "topic", chapter: topicChapter, topic: this.getAttribute("data-opentopic") }; render(); window.scrollTo(0, 0);
+  renderTopicsBody();
+  var inp = document.getElementById("topic-search");
+  inp.addEventListener("input", function () { topicQuery = inp.value; renderTopicsBody(); });
+  var segBtns = document.querySelectorAll("[data-tsubj]");
+  for (var s = 0; s < segBtns.length; s++) segBtns[s].addEventListener("click", function () {
+    topicSubject = this.getAttribute("data-tsubj");
+    for (var k = 0; k < segBtns.length; k++) segBtns[k].className = segBtns[k] === this ? "sel" : "";
+    renderTopicsBody();
   });
-  document.getElementById("btn-chapter-test").addEventListener("click", function () {
-    var ids = shuffleArr(chCards.slice()).map(function (c) { return c.id; });
-    startSession({ mode: "all", order: "random", deck: "all", cardIds: ids, label: topicChapter + " 章テスト", chapterTest: topicChapter });
-  });
+  if (hadFocus) {
+    inp.focus();
+    if (caret != null) { try { inp.setSelectionRange(caret, caret); } catch (e) {} }
+  }
 }
 function figureHtml(fig, heading) {
   if (!fig) return "";

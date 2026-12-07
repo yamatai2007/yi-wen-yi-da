@@ -24,6 +24,13 @@ var CHAPTER_TITLES = {
   "第4章": "収益費用アプローチと資産負債アプローチ", "第5章": "損益会計", "第6章": "貸借対照表総論",
   "第7章": "資産会計総論", "第8章": "流動資産・固定資産", "第9章": "繰延資産", "第10章": "負債会計",
   "第11章": "資本会計（伝統論）", "第21章": "棚卸資産", "第22章": "研究開発費", "第23章": "減損会計",
+  /* 第12〜20章・第25章 had no entry and rendered as bare numbers. Titles
+     below are taken from each chapter's own topic coverage in the data
+     (第12章=概念フレームワークの論点群、第25章=資産除去債務の定義論点群、
+     第14章=セグメント情報、第20章=一株当たり当期純利益、etc.). */
+  "第12章": "概念フレームワーク", "第13章": "基準設定と国際的動向", "第14章": "セグメント情報",
+  "第15章": "関連当事者の開示", "第16章": "賃貸等不動産", "第17章": "役員賞与", "第18章": "時価の算定",
+  "第19章": "法人税等", "第20章": "一株当たり当期純利益", "第25章": "資産除去債務",
   "計算第2回": "現金預金（計算テキスト①）", "計算第6回": "有価証券②・手形・貸倒引当金（計算テキスト②）", "計算第8回": "減損①（計算テキスト3）"
 };
 var CHAPTER_ORDER = ["第1章","第2章","第3章","第4章","第5章","第6章","第7章","第8章","第9章","第10章","第11章","第21章","第22章","第23章","計算第2回","計算第6回","計算第8回"];
@@ -117,7 +124,28 @@ var KEISAN_CH_TITLES = {
   "計算第23章": "純資産",
   "計算第25章": "ストック・オプション等"
 };
-function chapterLabel(ch) { return CHAPTER_TITLES[ch] ? ch + " " + CHAPTER_TITLES[ch] : ch; }
+/* Short forms for the longest titles, used where space is tight (card
+   tags, badge cells) and as the head of chapterLabel. Shortening only
+   drops redundant parentheticals （金融商品会計）/（計算テキストN） and
+   repeated suffixes — never a mid-word cut. */
+var CHAPTER_TITLES_SHORT = {
+  "第4章": "収益費用・資産負債アプローチ",
+  "計算第3章": "無形・投資その他の資産・繰延資産",
+  "計算第9章": "有価証券", "計算第10章": "手形取引", "計算第12章": "貸倒引当金",
+  "計算第2回": "現金預金", "計算第6回": "有価証券②・手形・貸倒引当金", "計算第8回": "減損①"
+};
+function chapterTitle(ch) {
+  return CHAPTER_TITLES_SHORT[ch] || KEISAN_CH_TITLES[ch] || CHAPTER_TITLES[ch] || null;
+}
+/* Title-first chapter label (2026-12-07, user request: 「計算第10章とか
+   言われてもわかんないから題名にして」). The title leads; the chapter
+   number stays as a suffix so the label still maps back to the textbook.
+   The raw ch string remains the identifier everywhere (keys, data-*
+   attributes, matching) — only this display string changed. */
+function chapterLabel(ch) {
+  var t = chapterTitle(ch);
+  return t ? t + "（" + ch + "）" : ch;
+}
 function chIdx(ch) {
   var i = CHAPTER_ORDER.indexOf(ch);
   if (i >= 0) return i;
@@ -2057,7 +2085,7 @@ function renderHome() {
     if (weakTopicsOpen) {
       weakTopics.forEach(function (t) {
         html += '<button type="button" class="rowline" data-topic="' + esc(t.ch) + "::" + esc(t.tp) + '"><span class="grow"><span class="ttl">' + esc(t.tp) + '</span>' +
-          '<span class="meta" style="display:block">' + esc(t.ch) + " ・ 全" + t.total + "問中 苦手" + t.weak + "問" + (t.missedSure ? " ・ 自信ありでミス" + t.missedSure + "問" : "") + "</span></span>" +
+          '<span class="meta" style="display:block">' + esc(chapterLabel(t.ch)) + " ・ 全" + t.total + "問中 苦手" + t.weak + "問" + (t.missedSure ? " ・ 自信ありでミス" + t.missedSure + "問" : "") + "</span></span>" +
           '<span class="tag bad">苦手' + t.weak + '</span><span class="chev">›</span></button>';
       });
     }
@@ -2090,7 +2118,7 @@ function renderHome() {
       var cs = cardStats(chapters[ch]);
       var rowTitle, metaHead = "";
       if (homeChapterSide === "keisan") {
-        rowTitle = ch.replace("計算", "") + (KEISAN_CH_TITLES[ch] ? " " + KEISAN_CH_TITLES[ch] : "");
+        rowTitle = chapterLabel(ch);
         var lrs = [];
         chapters[ch].forEach(function (c) { if (c.lr && lrs.indexOf(c.lr) < 0) lrs.push(c.lr); });
         lrs.sort(function (a, b) { return chNumOf(a) - chNumOf(b); });
@@ -2209,7 +2237,7 @@ function renderStale() {
     stale.forEach(function (t, i) {
       var days = Math.floor((Date.now() - t.last) / DAY_MS);
       html += '<button type="button" class="rowline" data-stale="' + i + '"><span class="grow"><span class="ttl">' + esc(t.tp) + '</span>' +
-        '<span class="meta" style="display:block">' + esc(t.ch) + " ・ 最終学習から" + days + "日 ・ " + t.cards.length + '問</span></span><span class="tag warn">' + days + '日</span><span class="chev">›</span></button>';
+        '<span class="meta" style="display:block">' + esc(chapterLabel(t.ch)) + " ・ 最終学習から" + days + "日 ・ " + t.cards.length + '問</span></span><span class="tag warn">' + days + '日</span><span class="chev">›</span></button>';
     });
     html += "</section>";
   }
@@ -2222,7 +2250,7 @@ function renderStale() {
   for (var i = 0; i < bs.length; i++) bs[i].addEventListener("click", function () {
     var t = stale[Number(this.getAttribute("data-stale"))];
     var cards = CARDS.filter(function (c) { return c.ch === t.ch && baseTopic(c.tp) === t.tp; });
-    startSession({ mode: "all", chapter: t.ch, topic: t.tp, order: "sequential", deck: "all", cardIds: cards.map(function (c) { return c.id; }), label: t.ch + " " + t.tp });
+    startSession({ mode: "all", chapter: t.ch, topic: t.tp, order: "sequential", deck: "all", cardIds: cards.map(function (c) { return c.id; }), label: chapterLabel(t.ch) + " " + t.tp });
   });
 }
 
@@ -2275,10 +2303,7 @@ function topicChapters() {
   });
   return list;
 }
-function topicChapterLabel(ch) {
-  if (KEISAN_CH_TITLES[ch]) return ch + " " + KEISAN_CH_TITLES[ch];
-  return chapterLabel(ch);
-}
+function topicChapterLabel(ch) { return chapterLabel(ch); }
 /* One topic row, shared by the chapter view and the search results.
    The row count is the drillable count — the same number the detail
    screen's この論点だけ解く shows (audit M4: the old row used the raw
@@ -2337,8 +2362,8 @@ function renderTopicsBody() {
   var html = "";
   if (!topicSearching()) {
     html += '<div class="seg wrap" style="margin-bottom:4px">' + topicChapters().map(function (ch) {
-      if (!LEARNED_CHAPTERS[ch]) return '<button type="button" disabled style="opacity:.45" title="未習（講義が終わると有効になります）">' + esc(ch) + "（未習）</button>";
-      return '<button type="button" data-tch="' + esc(ch) + '" class="' + (topicChapter === ch ? "sel" : "") + '">' + esc(ch) + "</button>";
+      if (!LEARNED_CHAPTERS[ch]) return '<button type="button" disabled style="opacity:.45" title="未習（講義が終わると有効になります）">' + esc(chapterLabel(ch)) + "・未習</button>";
+      return '<button type="button" data-tch="' + esc(ch) + '" class="' + (topicChapter === ch ? "sel" : "") + '">' + esc(chapterLabel(ch)) + "</button>";
     }).join("") + "</div>";
     var chCards = CARDS.filter(function (c) { return c.ch === topicChapter && drillable(c); });
     var passed = ensureExtras().badges[topicChapter];
@@ -2464,7 +2489,7 @@ function renderTopicDetail() {
   }
   html += '<section class="glass card"><div class="small dim">この論点の問題 ' + cards.length + "問 ・ 回答済み" + s.attempted + " ・ 定着" + s.mastered + " ・ 苦手" + s.weak + "</div>" +
     '<button type="button" class="bigbtn" id="btn-topic-drill" ' + (drillCards.length ? "" : "disabled") + '>この論点だけ解く（' + drillCards.length + '問）</button>' +
-    '<button type="button" class="bigbtn ghost" id="btn-chapter-drill">' + esc(ch) + " 全体を解く</button></section>";
+    '<button type="button" class="bigbtn ghost" id="btn-chapter-drill">' + esc(chapterLabel(ch)) + " 全体を解く</button></section>";
   html += '<section class="glass card"><h2 style="font-size:15.5px">問題一覧</h2>';
   cards.forEach(function (c) {
     /* Drillable rows are buttons: tapping one starts the topic session
@@ -2484,7 +2509,7 @@ function renderTopicDetail() {
   bindTabs();
   document.getElementById("btn-back").addEventListener("click", function () { topicChapter = ch; view = { tab: "topics" }; render(); });
   document.getElementById("btn-topic-drill").addEventListener("click", function () {
-    startSession({ mode: "all", chapter: ch, topic: tp, order: "sequential", deck: "all", cardIds: drillCards.map(function (c) { return c.id; }), label: ch + " " + tp });
+    startSession({ mode: "all", chapter: ch, topic: tp, order: "sequential", deck: "all", cardIds: drillCards.map(function (c) { return c.id; }), label: chapterLabel(ch) + " " + tp });
   });
   document.getElementById("btn-chapter-drill").addEventListener("click", function () {
     if (CARDS.some(function (c) { return c.ch === ch; })) {
@@ -2494,7 +2519,7 @@ function renderTopicDetail() {
          means every drillable card carrying this lecture round as lr —
          a chapter-mode session would match zero cards by ch. */
       var ids = CARDS.filter(function (c) { return c.lr === ch && drillable(c); }).map(function (c) { return c.id; });
-      startSession({ mode: "all", order: "sequential", deck: "all", cardIds: ids, label: ch + " 全体" });
+      startSession({ mode: "all", order: "sequential", deck: "all", cardIds: ids, label: chapterLabel(ch) + " 全体" });
     }
   });
   var cdb = document.querySelectorAll("[data-card-drill]");
@@ -2504,7 +2529,7 @@ function renderTopicDetail() {
     for (var k = 0; k < drillCards.length; k++) if (drillCards[k].id === id) ix = k;
     if (ix < 0) return;
     var ordered = drillCards.slice(ix).concat(drillCards.slice(0, ix));
-    startSession({ mode: "all", chapter: ch, topic: tp, order: "sequential", deck: "all", cardIds: ordered.map(function (c) { return c.id; }), label: ch + " " + tp });
+    startSession({ mode: "all", chapter: ch, topic: tp, order: "sequential", deck: "all", cardIds: ordered.map(function (c) { return c.id; }), label: chapterLabel(ch) + " " + tp });
   });
 }
 
@@ -2516,7 +2541,7 @@ function dictCardHtml(e) {
   var fig = FIGS[e.chapter + "::" + e.topic];
   var id = "fig-" + Math.random().toString(36).slice(2, 9);
   var h = '<section class="glass card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-    '<span class="tag a">' + esc(e.chapter) + '</span><span class="b" style="font-size:16px">' + esc(e.topic) + "</span>" +
+    '<span class="tag a">' + esc(chapterTitle(e.chapter) || e.chapter) + '</span><span class="b" style="font-size:16px">' + esc(e.topic) + "</span>" +
     '<span class="tag">ランク' + esc(e.rank) + "</span>" +
     (e.textPage ? '<span class="tag">' + esc(e.textPage) + "</span>" : "") + "</div>" +
     '<p class="dictsum">' + esc(e.summary) + "</p>" +
@@ -2606,7 +2631,7 @@ function bindDictButtons(scope) {
   for (var j = 0; j < dd.length; j++) dd[j].addEventListener("click", function () {
     var parts = this.getAttribute("data-dictdrill").split("::");
     var cards = CARDS.filter(function (c) { return (c.ch === parts[0] || c.lr === parts[0]) && baseTopic(c.tp) === parts.slice(1).join("::"); });
-    if (cards.length) startSession({ mode: "all", chapter: parts[0], topic: parts.slice(1).join("::"), order: "sequential", deck: "all", cardIds: cards.map(function (c) { return c.id; }), label: parts[0] + " " + parts.slice(1).join("::") });
+    if (cards.length) startSession({ mode: "all", chapter: parts[0], topic: parts.slice(1).join("::"), order: "sequential", deck: "all", cardIds: cards.map(function (c) { return c.id; }), label: chapterLabel(parts[0]) + " " + parts.slice(1).join("::") });
   });
   var gt = scope.querySelectorAll("[data-gotopic]");
   for (var k = 0; k < gt.length; k++) gt[k].addEventListener("click", function () {
@@ -2649,7 +2674,7 @@ function renderDict() {
        up to seven もっと表示 taps plus a long scroll. A chip expands the
        list through that chapter and scrolls to its heading. */
     html += '<div class="seg wrap" style="margin:14px 0 2px" role="group" aria-label="章へジャンプ">' + dictChapterJumps().map(function (j) {
-      return '<button type="button" data-dictjump="' + esc(j.ch) + '" data-dictcum="' + j.cum + '">' + esc(j.ch) + "</button>";
+      return '<button type="button" data-dictjump="' + esc(j.ch) + '" data-dictcum="' + j.cum + '">' + esc(chapterLabel(j.ch)) + "</button>";
     }).join("") + "</div>";
     html += dictChunkHtml(0, dictShown);
     html += dictMoreHtml();
@@ -2808,7 +2833,7 @@ function reportsText() {
   reps.forEach(function (r) {
     var c = CARDMAP[r.id];
     if (!c) { lines.push("- [ID " + r.id + "] （カードが見つかりません）"); return; }
-    lines.push("- [ID " + c.id + "] " + c.ch + "「" + baseTopic(c.tp) + "」 " + String(c.q || "").slice(0, 60) + "…");
+    lines.push("- [ID " + c.id + "] " + chapterLabel(c.ch) + "「" + baseTopic(c.tp) + "」 " + String(c.q || "").slice(0, 60) + "…");
   });
   return lines.join("\n");
 }
@@ -2865,7 +2890,7 @@ function overconfidentHtml() {
   } else {
     list.forEach(function (t, i) {
       h += '<button type="button" class="rowline" data-oc="' + i + '"><span class="grow"><span class="ttl">' + esc(t.tp) + '</span>' +
-        '<span class="meta" style="display:block">' + esc(t.ch) + "</span></span>" +
+        '<span class="meta" style="display:block">' + esc(chapterLabel(t.ch)) + "</span></span>" +
         '<span class="tag bad">' + t.cards.length + '件</span><span class="chev">›</span></button>';
     });
   }
@@ -2880,7 +2905,7 @@ function badgesHtml() {
   Object.keys(badges).forEach(function (ch) { if (order.indexOf(ch) < 0) order.push(ch); });
   var cells = order.map(function (ch) {
     var b = badges[ch];
-    return '<span class="badgecell' + (b ? " earned" : "") + '">' + (b ? "✓ " : "") + esc(ch) + (b ? " 合格" : "") + "</span>";
+    return '<span class="badgecell' + (b ? " earned" : "") + '">' + (b ? "✓ " : "") + esc(chapterTitle(ch) || ch) + (b ? " 合格" : "") + "</span>";
   }).join("");
   var earned = order.filter(function (ch) { return badges[ch]; }).length;
   return '<section class="glass card"><h2 style="font-size:16.5px">章バッジ</h2>' +
@@ -2896,7 +2921,7 @@ function reportsHtml() {
     reps.forEach(function (r) {
       var c = CARDMAP[r.id];
       h += '<div class="rowline"><span class="grow"><span class="ttl" style="white-space:normal">' + (c ? esc(String(c.q || "").slice(0, 60)) + "…" : "（カードが見つかりません）") + '</span>' +
-        '<span class="meta" style="display:block">' + (c ? esc(c.ch) + " ・ " + esc(baseTopic(c.tp)) + " ・ " : "") + "ID " + r.id + "</span></span></div>";
+        '<span class="meta" style="display:block">' + (c ? esc(chapterLabel(c.ch)) + " ・ " + esc(baseTopic(c.tp)) + " ・ " : "") + "ID " + r.id + "</span></span></div>";
     });
     h += '<button type="button" class="bigbtn" id="btn-reports-copy">報告をまとめてコピー（' + reps.length + '件）</button>' +
       '<button type="button" class="bigbtn ghost" id="btn-reports-clear">報告をすべて消す</button>';
@@ -3722,7 +3747,7 @@ function renderSession() {
   if (redoing) html += '<p class="small b" style="color:var(--accent2);margin:8px 2px 0">' + (dispIdx + 1) + '問目を回答し直しています。新しい回答で記録が更新されます。 <button type="button" class="minibtn grey" id="btn-redo-cancel">やめる（見返しに戻る）</button></p>';
 
   html += '<article class="glass qcard"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
-    '<span class="tag a">' + esc(card.ch) + "</span>" +
+    '<span class="tag a">' + esc(chapterTitle(card.ch) || card.ch) + "</span>" +
     '<span class="b" style="font-size:14px">' + esc(baseTopic(card.tp)) + "</span>" +
     '<span class="tag">' + esc(DECK_LABELS[card.d]) + "</span>" +
     '<span class="tag">ランク' + esc(card.rk) + "</span>" +
@@ -4038,7 +4063,7 @@ function renderDone() {
       var info = displayInfo(c);
       var ok = pick && pick.picked != null && pick.picked === info.answer;
       html += '<div class="rowline"><span class="grow"><span class="ttl" style="white-space:normal">' + esc(c.q) + "</span>" +
-        '<span class="meta" style="display:block">' + esc(c.ch) + " ・ " + esc(baseTopic(c.tp)) + "</span>" +
+        '<span class="meta" style="display:block">' + esc(chapterLabel(c.ch)) + " ・ " + esc(baseTopic(c.tp)) + "</span>" +
         '<span class="meta" style="display:block">正解: ' + esc(info.answer) + " " + esc(info.correctText) + (pick && pick.picked ? " ／ あなたの回答: " + esc(pick.picked) : " ／ スキップ") + "</span>" +
         '<span class="meta" style="display:block">' + hlExpl(c.ex, c) + "</span></span>" +
         (pick && pick.picked == null ? '<span class="tag">スキップ</span>' : ok ? '<span class="tag good">正解</span>' : '<span class="tag bad">不正解</span>') + "</div>" + (ok ? "" : memoBtnHtml(c));
@@ -4276,7 +4301,7 @@ function renderJissenSession() {
   if (st.scoring === "batch" && !J.revealed) html += '<p class="small b" style="color:var(--accent2);margin:8px 2px 0">一括採点: 解いている間は正解を表示しません（答え合わせは最後にまとめて）</p>';
 
   html += '<article class="glass qcard"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
-    '<span class="tag a">' + esc(card.ch) + "</span>" +
+    '<span class="tag a">' + esc(chapterTitle(card.ch) || card.ch) + "</span>" +
     '<span class="b" style="font-size:14px">' + esc(baseTopic(card.tp)) + "</span>" +
     '<span class="tag">' + esc(DECK_LABELS[card.d]) + "</span>" +
     '<span class="tag">ランク' + esc(card.rk) + "</span>" +
@@ -4375,7 +4400,7 @@ function renderJissenDone() {
     var ok = !!(pick && pick.ok);
     html += '<div style="padding:14px 0;border-top:1px solid var(--hair)">' +
       '<div style="display:flex;gap:8px;align-items:flex-start"><span class="grow"><span class="b" style="font-size:14.5px;white-space:normal">' + (i + 1) + ". " + esc(c.q) + "</span>" +
-      '<span class="meta" style="display:block">' + esc(c.ch) + " ・ " + esc(baseTopic(c.tp)) + "</span>" +
+      '<span class="meta" style="display:block">' + esc(chapterLabel(c.ch)) + " ・ " + esc(baseTopic(c.tp)) + "</span>" +
       '<span class="meta" style="display:block">正解: ' + pairText(c.a) + (pick && pick.sel ? " ／ あなたの回答: " + pairText(pick.sel) : " ／ 未回答") + "</span></span>" +
       (pick && !pick.sel ? '<span class="tag">未回答</span>' : ok ? '<span class="tag good">正解</span>' : '<span class="tag bad">不正解</span>') + "</div>" +
       jissenMarkedHtml(c, pick ? pick.sel : null) +
@@ -4901,7 +4926,7 @@ function renderBattleSession() {
 
   /* question card */
   html += '<article class="glass qcard" style="margin-top:12px"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
-    '<span class="tag a">' + esc(card.ch) + '</span>' +
+    '<span class="tag a">' + esc(chapterTitle(card.ch) || card.ch) + '</span>' +
     '<span class="b" style="font-size:14px">' + esc(baseTopic(card.tp)) + '</span>' +
     '<span class="tag">' + esc(DECK_LABELS[card.d]) + '</span>' +
     '<span class="tag">ランク' + esc(card.rk) + '</span>' +

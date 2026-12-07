@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8" />
-<meta name="qa-app-version" content="qa-app-v62">
+<meta name="qa-app-version" content="qa-app-v63">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <script>/* Apply a manually fixed display mode (設定の表示モード) before first paint, so a fixed dark/light choice never flashes the system scheme. */
@@ -35,7 +35,7 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
     --wash:linear-gradient(158deg,#e7f0fa 0%,#edecf8 42%,#f3edf7 70%,#e9f4ef 100%);
     --surface:rgba(255,255,255,.74); --surface-alt:rgba(238,242,250,.68); --elev:rgba(253,253,255,.95);
     --ink:#1d1d1f; --dim:#61616a; --faint:#9898a1;
-    --hair:rgba(27,32,52,.09); --border:rgba(27,32,52,.09);
+    --hair:rgba(27,32,52,.09); --border:rgba(27,32,52,.09); --cell-border:rgba(27,32,52,.20);
     --fill:rgba(110,122,158,.09); --fill2:rgba(110,122,158,.15);
     --glass:rgba(255,255,255,.55); --glass-strong:rgba(255,255,255,.85);
     --accent:#0066cc; --btn:#0071e3;
@@ -58,7 +58,7 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
       --wash:linear-gradient(158deg,#26365a 0%,#262057 42%,#3a2260 72%,#17402e 100%);
       --surface:rgba(39,41,51,.62); --surface-alt:rgba(29,30,39,.62); --elev:rgba(35,36,45,.96);
       --ink:#f2f2f5; --dim:#a9a9b2; --faint:#71717c;
-      --hair:rgba(255,255,255,.09); --border:rgba(255,255,255,.09);
+      --hair:rgba(255,255,255,.09); --border:rgba(255,255,255,.09); --cell-border:rgba(255,255,255,.22);
       --fill:rgba(160,170,200,.09); --fill2:rgba(160,170,200,.15);
       --glass:rgba(39,41,51,.5); --glass-strong:rgba(46,47,58,.85);
       --accent:#2997ff; --btn:#0071e3;
@@ -144,6 +144,23 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
   .seg.ranks{ display:grid; grid-template-columns:repeat(6, 1fr); }
   .seg.ranks button{ grid-column:span 2; }
   .seg.ranks button:nth-child(4), .seg.ranks button:nth-child(5){ grid-column:span 3; }
+
+  /* Chapter picker （論点 tab): uniform two-column grid of real button
+     cells — opaque surface, a border strong enough to read in both
+     colour schemes, left-aligned title over a small meta line. The old
+     .seg.wrap chips had no fill or border of their own, so unselected
+     chapters floated as bare centred text and wrapped unevenly. */
+  .chgroup{ font-size:13px; font-weight:700; color:var(--dim); letter-spacing:.08em; margin:16px 2px 8px; }
+  .chgroup.first{ margin-top:0; }
+  .chgrid{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:4px; }
+  button.chcell{ display:block; width:100%; text-align:left; background:var(--elev); border:1px solid var(--cell-border); border-radius:14px; padding:11px 12px 10px; box-shadow:0 1px 2px rgba(35,45,80,.05); }
+  button.chcell .cht{ display:block; font-size:14.5px; font-weight:600; color:var(--ink); line-height:1.4; }
+  button.chcell .chm{ display:block; font-size:11.5px; color:var(--dim); margin-top:2px; }
+  button.chcell.sel{ background:var(--accent-soft); border-color:var(--accent); }
+  button.chcell.sel .cht{ color:var(--accent); }
+  button.chcell.unlearned{ background:var(--surface); box-shadow:none; cursor:default; }
+  button.chcell.unlearned .cht{ color:var(--faint); font-weight:500; }
+  button.chcell.unlearned .chm{ color:var(--faint); }
 
   .modegrid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
   .modegrid.tier3{ grid-template-columns:1fr 1fr 1fr; }
@@ -383,7 +400,7 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
     --wash:linear-gradient(158deg,#e7f0fa 0%,#edecf8 42%,#f3edf7 70%,#e9f4ef 100%);
     --surface:rgba(255,255,255,.74); --surface-alt:rgba(238,242,250,.68); --elev:rgba(253,253,255,.95);
     --ink:#1d1d1f; --dim:#61616a; --faint:#9898a1;
-    --hair:rgba(27,32,52,.09); --border:rgba(27,32,52,.09);
+    --hair:rgba(27,32,52,.09); --border:rgba(27,32,52,.09); --cell-border:rgba(27,32,52,.20);
     --fill:rgba(110,122,158,.09); --fill2:rgba(110,122,158,.15);
     --glass:rgba(255,255,255,.55); --glass-strong:rgba(255,255,255,.85);
     --accent:#0066cc; --btn:#0071e3;
@@ -405,7 +422,7 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
     --wash:linear-gradient(158deg,#26365a 0%,#262057 42%,#3a2260 72%,#17402e 100%);
     --surface:rgba(39,41,51,.62); --surface-alt:rgba(29,30,39,.62); --elev:rgba(35,36,45,.96);
     --ink:#f2f2f5; --dim:#a9a9b2; --faint:#71717c;
-    --hair:rgba(255,255,255,.09); --border:rgba(255,255,255,.09);
+    --hair:rgba(255,255,255,.09); --border:rgba(255,255,255,.09); --cell-border:rgba(255,255,255,.22);
     --fill:rgba(160,170,200,.09); --fill2:rgba(160,170,200,.15);
     --glass:rgba(39,41,51,.5); --glass-strong:rgba(46,47,58,.85);
     --accent:#2997ff; --btn:#0071e3;

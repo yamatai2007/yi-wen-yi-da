@@ -2379,10 +2379,27 @@ function renderTopicsBody() {
   if (!body) return;
   var html = "";
   if (!topicSearching()) {
-    html += '<div class="seg wrap" style="margin-bottom:4px">' + topicChapters().map(function (ch) {
-      if (!LEARNED_CHAPTERS[ch]) return '<button type="button" disabled style="opacity:.45" title="未習（講義が終わると有効になります）">' + esc(chapterLabel(ch)) + "・未習</button>";
-      return '<button type="button" data-tch="' + esc(ch) + '" class="' + (topicChapter === ch ? "sel" : "") + '">' + esc(chapterLabel(ch)) + "</button>";
-    }).join("") + "</div>";
+    /* Chapter picker: a uniform two-column grid of button-shaped cells
+       （題名 + 章番号・問題数), grouped under 理論 / 計算 headings. The
+       old .seg.wrap chips carried no fill or border of their own, so
+       unselected chapters rendered as bare centred text in uneven
+       rows — they did not read as tappable (user screenshot,
+       2026-12-07). Unlearned chapters keep the cell shape, muted. */
+    var dcount = {};
+    CARDS.forEach(function (c) { if (drillable(c)) dcount[c.ch] = (dcount[c.ch] || 0) + 1; });
+    var chCell = function (ch) {
+      var t = chapterTitle(ch);
+      var main = esc(t || ch);
+      var sub = (t ? esc(ch) + " ・ " : "");
+      if (!LEARNED_CHAPTERS[ch]) {
+        return '<button type="button" class="chcell unlearned" disabled title="未習（講義が終わると有効になります）"><span class="cht">' + main + '</span><span class="chm">' + sub + "未習</span></button>";
+      }
+      return '<button type="button" class="chcell' + (topicChapter === ch ? " sel" : "") + '" data-tch="' + esc(ch) + '"><span class="cht">' + main + '</span><span class="chm">' + sub + (dcount[ch] || 0) + "問</span></button>";
+    };
+    var thChs = [], ksChs = [];
+    topicChapters().forEach(function (ch) { (ch.indexOf("計算") === 0 ? ksChs : thChs).push(ch); });
+    if (thChs.length) html += '<h3 class="chgroup first">理論</h3><div class="chgrid">' + thChs.map(chCell).join("") + "</div>";
+    if (ksChs.length) html += '<h3 class="chgroup">計算</h3><div class="chgrid">' + ksChs.map(chCell).join("") + "</div>";
     var chCards = CARDS.filter(function (c) { return c.ch === topicChapter && drillable(c); });
     var passed = ensureExtras().badges[topicChapter];
     html += '<section class="glass card"><h2 style="font-size:16.5px">' + esc(topicChapterLabel(topicChapter)) + "</h2>" +
@@ -2451,7 +2468,7 @@ function renderTopics() {
     return '<button type="button" data-tsubj="' + key + '" class="' + (topicSubject === key ? "sel" : "") + '">' + label + "</button>";
   };
   var html = '<div class="wrap rise"><h1 class="page serif">論点から選ぶ</h1>' +
-    '<p class="sub">検索で論点名・キーワードから直接探すか、章を選んでたどるか、どちらでも探せます。論点を押すと要点と問題を確認できます。</p>' +
+    '<p class="sub">論点名で検索するか、章からたどれます。</p>' +
     '<input class="searchbox" id="topic-search" type="search" placeholder="例: 引当金、退職給付、ゴーイングコンサーン…" value="' + esc(topicQuery) + '" aria-label="論点を検索" autocomplete="off" style="margin-bottom:10px">' +
     '<div class="seg" id="topic-subject-seg" role="group" aria-label="科目で絞り込む" style="margin-bottom:12px">' +
     subjBtn("all", "全部") + subjBtn("theory", "理論") + subjBtn("keisan", "計算") + "</div>" +

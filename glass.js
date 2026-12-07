@@ -1,4 +1,4 @@
-/* 一問一答 外部版 — Liquid Glass 視覚レイヤー (v56)
+/* 一問一答 外部版 — Liquid Glass 視覚レイヤー (v57)
    元ライブラリ (Liquid Glass UI) と同じ「背面キャンバス」方式:
    position:fixed の WebGL2 キャンバスを最背面に置き、パステルの blob 背景と
    ガラス形状を描く。ガラス化する DOM 要素 (.glass / .tabbar / 主要 .bigbtn) は
@@ -13,6 +13,15 @@
    - 背景に帯・段落模様を入れない (スキャンラインに見える)。
    WebGL2 が使えない環境では html.gl-css が付き、CSS の backdrop-filter
    ガラスにフォールバックする (真っ白・無地化はしない)。
+   v57: スクロール中はガラス形状の描画を止める。iOS Safari では fixed
+   キャンバス上の形状を getBoundingClientRect 実測で追従させると、
+   コンポジット遅延・ラバーバンドに遅れて小刻みに震える (プルプルする)
+   ため、スクロール中は html.gl-scrolling を付けて対象要素を CSS
+   フロスト (gl-css フォールバックと同じ見た目) に切り替える。
+   backdrop-filter は要素と一緒にネイティブにスクロールするので震えない。
+   キャンバス側は背景だけを静止画として残し (背面のパステルが消えると
+   切替がチラつくため)、最後のスクロールから約160ms後に再計測して
+   WebGL ガラスへ戻す。
    このファイルは絶対に例外を投げない: 失敗したら静かにフォールバックする。 */
 (function () {
   "use strict";
@@ -30,6 +39,7 @@
   var pressEl = null, pressDown = false, pressVal = 0;
   var rafId = 0, burstUntil = 0, lastFrameT = 0, stableFrames = 0;
   var darkCache = -1;
+  var scrolling = false, scrollEndTimer = 0;
 
   var VSRC = "#version 300 es\nlayout(location=0) in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
   var FSRC = [
@@ -229,7 +239,9 @@
   function draw() {
     if (!gl || !prog) return;
     resize();
-    var n = shapes.length;
+    // スクロール中は形状を描かない (背景のみの静止画にする)。
+    // 対象要素の見た目は CSS 側 (html.gl-scrolling) が担う。
+    var n = scrolling ? 0 : shapes.length;
     var shapeArr = new Float32Array(MAX_SHAPES * 4);
     var radArr = new Float32Array(MAX_SHAPES);
     var kindArr = new Float32Array(MAX_SHAPES);
@@ -265,6 +277,7 @@
 
   function frame(now) {
     rafId = 0;
+    if (scrolling) return; // スクロール中は計測・描画とも止める (震え防止)
     try {
       var dt = Math.min((now - lastFrameT) / 1000, 0.05);
       lastFrameT = now;
@@ -312,7 +325,27 @@
 
     window.addEventListener("resize", function () { burst(400); }, { passive: true });
     window.addEventListener("orientationchange", function () { burst(600); }, { passive: true });
-    document.addEventListener("scroll", function () { burst(240); }, { passive: true, capture: true });
+    // スクロール検知: document の capture で拾うため、ウィンドウの
+    // スクロールも .dictsheet-body 等の内側スクロールコンテナも対象になる。
+    function onScroll() {
+      if (!scrolling) {
+        scrolling = true;
+        try { document.documentElement.classList.add("gl-scrolling"); } catch (e) {}
+        draw(); // 形状なし・背景のみの静止画に切り替える
+      }
+      if (scrollEndTimer) clearTimeout(scrollEndTimer);
+      scrollEndTimer = setTimeout(endScroll, 160);
+    }
+    function endScroll() {
+      scrollEndTimer = 0;
+      scrolling = false;
+      // 先に止まった位置で再計測して形状を描いてからクラスを外す
+      // (クラスを外した瞬間に WebGL ガラスが見えている状態にする)。
+      try { measure(); draw(); } catch (e) {}
+      try { document.documentElement.classList.remove("gl-scrolling"); } catch (e) {}
+      burst(350);
+    }
+    document.addEventListener("scroll", onScroll, { passive: true, capture: true });
     document.addEventListener("load", function () { burst(500); }, true);
     document.addEventListener("pointerdown", function (e) {
       try {
@@ -336,7 +369,7 @@
       try { document.fonts.ready.then(function () { burst(500); }); } catch (e) {}
     }
     // safety net for slow layout shifts (async figures, fonts)
-    setInterval(function () { try { if (measure()) draw(); } catch (e) {} }, 1500);
+    setInterval(function () { try { if (!scrolling && measure()) draw(); } catch (e) {} }, 1500);
 
     resize();
     measure();

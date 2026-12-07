@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8" />
-<meta name="qa-app-version" content="qa-app-v56">
+<meta name="qa-app-version" content="qa-app-v57">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <script>/* Apply a manually fixed display mode (設定の表示モード) before first paint, so a fixed dark/light choice never flashes the system scheme. */
@@ -652,13 +652,18 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
 
   @media (prefers-reduced-motion: reduce){ html{ scroll-behavior:auto; } .tabpill{ transition:none; } .dictsheet-panel, .dictsheet-backdrop{ transition:none; } }
 
-  /* ---------- liquid glass layer (v56, glass.js) ----------
+  /* ---------- liquid glass layer (v57, glass.js) ----------
      WebGL2 が有効なとき html.gl-on が付き、対象サーフェスの CSS 背景を
      透明化して、背面キャンバス (glass.js) が描くパステル背景+ガラスを
      見せる。WebGL2 が無いときは html.gl-css が付き、従来の半透明
      サーフェスに backdrop-filter のフロストを足して表示する
      (真っ白・無地にはならない)。enemycard は独自の tint 設計を守る
-     ためガラス化の対象外。 */
+     ためガラス化の対象外。
+     v57: スクロール中は glass.js が html.gl-scrolling を付け、対象要素を
+     下記の CSS フロスト表示 (gl-css フォールバックと同じ見た目) に
+     切り替える。WebGL 形状を実測で追従させると iOS のスクロールに
+     遅れて震えるためで、backdrop-filter は要素と一緒にスクロールする
+     ので震えない。 */
   #gl-canvas{ position:fixed; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; }
   html.gl-on body::before{ display:none; }
   html.gl-on body{ background:transparent; }
@@ -667,6 +672,16 @@ try { var _dm = JSON.parse(localStorage.getItem("qaext_local_v1") || "{}"); var 
   html.gl-on .tabbar{ background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none; }
   html.gl-on .bigbtn:not(.ghost){ background:transparent; }
   html.gl-css .glass{ backdrop-filter:blur(18px) saturate(1.6); -webkit-backdrop-filter:blur(18px) saturate(1.6); }
+  html.gl-on.gl-scrolling .glass:not(.enemycard),
+  html.gl-on.gl-scrolling section.card:nth-of-type(even):not(.enemycard){
+    background:var(--surface);
+    backdrop-filter:blur(18px) saturate(1.6); -webkit-backdrop-filter:blur(18px) saturate(1.6);
+  }
+  html.gl-on.gl-scrolling .tabbar{
+    background:var(--tabbar);
+    backdrop-filter:blur(22px) saturate(1.7); -webkit-backdrop-filter:blur(22px) saturate(1.7);
+  }
+  html.gl-on.gl-scrolling .bigbtn:not(.ghost){ background:var(--btn); }
 </style>
 </head>
 <body>

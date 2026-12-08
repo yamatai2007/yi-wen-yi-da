@@ -1956,8 +1956,16 @@ function renderHome() {
   }
 
   if (legacyAvailable && legacyState) {
+    /* The offer used to say only 「以前の記録（進捗N件）」with no word
+       on what the data is or where it came from, so there was no way
+       to judge the tap (live-test finding 9). Spell out the origin
+       (this device's browser, from before per-user login existed),
+       the contents, what merging does, and what declining does. */
+    var legDays = Object.keys(legacyState.days || {}).length;
     html += '<section class="glass card"><h2 style="font-size:16.5px">以前の記録が見つかりました</h2>' +
-      '<p class="small dim" style="margin:6px 0 0;line-height:1.8">ログイン制になる前に保存されていた学習記録（進捗' + Object.keys(legacyState.progress || {}).length + '件）があります。このアカウントに引き継ぎますか？</p>' +
+      '<p class="small dim" style="margin:6px 0 0;line-height:1.8">この端末のブラウザ内に残っていた、ログイン制になる前の学習記録です（カード別の進捗 ' + Object.keys(legacyState.progress || {}).length + '件' + (legDays ? '・学習した日 ' + legDays + '日分' : "") + '）。' +
+      '引き継ぐと、このアカウントの記録とカードごとに新しい方を優先して統合されます（今の記録が消えることはありません）。' +
+      '引き継がない場合、その記録は使われず、この端末ではもう表示されません。</p>' +
       '<button type="button" class="bigbtn" id="btn-claim">このアカウントに引き継ぐ</button>' +
       '<button type="button" class="bigbtn ghost" id="btn-claim-no">引き継がない</button></section>';
   }
@@ -3638,7 +3646,44 @@ function finishSession() {
   renderDone();
   window.scrollTo(0, 0);
 }
+/* Exit with a revealed-but-ungraded pick (2026-12-08, live-test
+   finding): for the auto-graded formats (○× and choice cards) the
+   pick itself decides the grade — under the explanation, a correct
+   pick only offers 分かった/あやふや and a miss has a single way
+   forward. Until now, tapping ✕ in that state silently discarded
+   the answer while the exit toast claimed the progress was saved:
+   the home resume row showed 0問済み and the weekly counts never
+   saw the question. Commit the pick with the same bookkeeping
+   advance() does and park the session one question further along.
+   Self-report formats (no objective pick) are untouched: nothing is
+   recorded until the learner grades themselves, and the resume
+   reopens the same question. Exam mode records at pick time, and
+   review/redo states have their own commit paths — both skipped. */
+function commitPendingPick() {
+  if (!S || S.done || S.spec.exam) return false;
+  if (S.viewIdx != null || S.redoIdx != null) return false;
+  if (!S.revealed || S.idx >= S.cards.length) return false;
+  var card = S.cards[S.idx];
+  var grade = null, confidence = S.confidence;
+  if (card.f === "ox") {
+    if (S.picked == null) return false;
+    grade = S.picked === card.a ? "known" : "missed";
+  } else if (card.f === "mcq" || card.f === "proc") {
+    if (S.pickedChoice == null) return false;
+    grade = S.pickedChoice === displayInfo(card).answer ? "known" : "missed";
+    if (grade === "known" && confidence == null) confidence = "sure";
+  } else return false;
+  var snap = snapshotAnswer(card, grade, false);
+  recordAnswer(card, grade, confidence, undefined);
+  S.ansLog[S.idx] = snap;
+  S.tally[grade] = (S.tally[grade] || 0) + 1;
+  S.history.push({ id: card.id, grade: grade });
+  S.idx += 1;
+  S.revealed = false; S.picked = null; S.pickedChoice = null; S.confidence = null; S.figOpen = false; S.choicesOpen = false; S.kwChecked = {};
+  return true;
+}
 function exitSession() {
+  commitPendingPick();
   flushStudyTime();
   persistSnapshot();
   stopTimer();
@@ -3965,6 +4010,7 @@ function renderSession() {
     if (!pool.length) { toast("この論点の他の問題は出し切りました"); return; }
     /* Park the current session first (it stays resumable from home),
        then run a mini session of just this topic's remaining cards. */
+    commitPendingPick();
     flushStudyTime();
     persistSnapshot();
     startSession({ mode: "all", order: "sequential", deck: "all", cardIds: shuffleArr(pool.map(function (c) { return c.id; })), label: "論点ドリル: " + baseTopic(card.tp) });
@@ -5079,14 +5125,28 @@ function renderBattleDone() {
 }
 
 /* ---------------- auth screens ---------------- */
+/* Supabase (GoTrue) signals the failure kind in the error payload's
+   error_code; the human message alone is not reliable (wording varies
+   by version, and "invalid credentials" is also returned for some
+   unconfirmed accounts). Check the code first, then the message, so
+   「メール未確認」 and 「パスワード違い」 never collapse into one
+   vague error (2026-12-08, live-test finding 10). */
+function authErrorCode(e) {
+  var p = (e && e.payload) || {};
+  return String(p.error_code || p.code || "");
+}
+function isEmailNotConfirmed(e) {
+  return authErrorCode(e) === "email_not_confirmed" || /Email not confirmed/i.test((e && e.message) || "");
+}
 function authErrorText(e) {
   var m = (e && e.message) || "";
-  if (/Invalid login credentials/i.test(m)) return "メールアドレスかパスワードが違います。";
-  if (/Email not confirmed/i.test(m)) return "メール確認がまだ完了していません。登録時に届いた確認メールのリンクを開いてから、ログインしてください。";
-  if (/already registered/i.test(m)) return "このメールアドレスは登録済みです。「ログイン」から入ってください。";
-  if (/Password should be at least/i.test(m)) return "パスワードが短すぎます。6文字以上にしてください。";
-  if (/validate email|invalid format|invalid.*email/i.test(m)) return "メールアドレスの形式が正しくありません。";
-  if (/rate limit|too many/i.test(m)) return "試行が続いたため一時的に制限されています。少し待ってから試してください。";
+  var code = authErrorCode(e);
+  if (isEmailNotConfirmed(e)) return "メール確認がまだ完了していません。登録時に届いた確認メールのリンクを開いてから、ログインしてください。";
+  if (code === "invalid_credentials" || /Invalid login credentials/i.test(m)) return "メールアドレスかパスワードが違います。入力を確認してください（登録がまだの方は「新規登録」から）。";
+  if (code === "user_already_exists" || /already registered/i.test(m)) return "このメールアドレスは登録済みです。「ログイン」から入ってください。";
+  if (code === "weak_password" || /Password should be at least/i.test(m)) return "パスワードが短すぎます。6文字以上にしてください。";
+  if (code === "validation_failed" || /validate email|invalid format|invalid.*email/i.test(m)) return "メールアドレスの形式が正しくありません。";
+  if (/rate limit|too many/i.test(code + " " + m)) return "試行が続いたため一時的に制限されています。少し待ってから試してください。";
   return "通信に失敗しました。通信環境を確認して、もう一度試してください。";
 }
 function renderAuth() {
@@ -5123,7 +5183,7 @@ function renderAuth() {
     if (!em) { authMsg = { kind: "bad", action: "resend", text: "先にメールアドレスを入力してください。" }; renderAuth(); return; }
     resendBtn.disabled = true;
     sbAuthCall("resend", { type: "signup", email: em }).then(function () {
-      authMsg = { kind: "ok", text: "確認メールを再送しました。メール内のリンクを開いて登録を完了してから、ログインしてください。届かないときは迷惑メールフォルダも確認してください。" };
+      authMsg = { kind: "ok", text: "確認メールを新しく送り直しました（宛先: " + em + "）。メール内のリンクを開いて登録を完了してから、ログインしてください。届かないときは迷惑メールフォルダも確認してください。" };
       renderAuth();
     }).catch(function (e) { authMsg = { kind: "bad", action: "resend", text: authErrorText(e) }; renderAuth(); });
   });
@@ -5154,7 +5214,7 @@ function renderAuth() {
       bootLoad();
     }).catch(function (e) {
       authMsg = { kind: "bad", text: authErrorText(e) };
-      if (/Email not confirmed/i.test((e && e.message) || "")) authMsg.action = "resend";
+      if (isEmailNotConfirmed(e)) authMsg.action = "resend";
       renderAuth();
     });
   });
@@ -5175,7 +5235,20 @@ function renderAuth() {
         bootLoad();
         return;
       }
-      authMsg = { kind: "ok", action: "resend", text: "確認メールを送りました（宛先: " + c.email + "）。メール内のリンクを開けば登録が完了し、そのままログインできます。届かないときは迷惑メールフォルダを確認するか、下のボタンで再送してください。" };
+      /* Enumeration protection: signing up an already-registered
+         address returns a success-shaped response whose user has no
+         identities. Say so plainly instead of claiming a mail was
+         sent to an account that already exists. */
+      if (j && j.user && j.user.identities && j.user.identities.length === 0) {
+        authMsg = { kind: "bad", text: "このメールアドレスは登録済みです。「ログイン」から入ってください。まだメール確認が済んでいない場合は、ログインを試すと確認メールの再送ボタンが出ます。" };
+        renderAuth();
+        return;
+      }
+      /* First-send notice: no resend button here — the word 再送
+         straight after registering reads as if the first mail had
+         already failed (live-test finding 10). Resending is offered
+         on the "email not confirmed" login error instead. */
+      authMsg = { kind: "ok", text: "確認メールを送りました（宛先: " + c.email + "）。メール内のリンクを開けば登録が完了し、そのままログインできます。届かないときは迷惑メールフォルダを確認してください。それでも届かない場合は、ログインを試すと再送ボタンが出ます。" };
       renderAuth();
     }).catch(function (e) { authMsg = { kind: "bad", text: authErrorText(e) }; renderAuth(); });
   });
